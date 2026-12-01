@@ -13,6 +13,7 @@ const MAX_REQUEST_AGE_MS = 5 * 60 * 1000;
 
 let channel;
 let watcher;
+let treeProvider;
 
 function fileLog(message) {
     try {
@@ -88,6 +89,83 @@ function toUri(git, request, ref, relativePath) {
         return fileUri;
     }
     return toGitUri(git, fileUri, ref);
+}
+
+function statusOf(file) {
+    if (file.leftRef === EMPTY_REF) {
+        return 'A';
+    }
+    if (file.rightRef === EMPTY_REF) {
+        return 'D';
+    }
+    return 'M';
+}
+
+function buildTreeItems(request) {
+    const root = [];
+    const directories = new Map();
+    for (const file of request.files) {
+        const relativePath = file.rightRef === EMPTY_REF ? file.leftPath : file.rightPath;
+        const parts = relativePath.split('/');
+        let parentItems = root;
+        let parentKey = '';
+        let absolute = request.repository;
+        for (const part of parts.slice(0, -1)) {
+            const key = `${parentKey}/${part}`;
+            absolute = path.join(absolute, part);
+            let folder = directories.get(key);
+            if (!folder) {
+                folder = new vscode.TreeItem(
+                    part,
+                    vscode.TreeItemCollapsibleState.Expanded
+                );
+                folder.iconPath = new vscode.ThemeIcon('folder');
+                folder.contextValue = 'vdiffFolder';
+                folder.children = [];
+                directories.set(key, folder);
+                parentItems.push(folder);
+            }
+            parentItems = folder.children;
+            parentKey = key;
+        }
+        const item = new vscode.TreeItem(
+            path.basename(relativePath),
+            vscode.TreeItemCollapsibleState.None
+        );
+        item.description = statusOf(file);
+        item.resourceUri = vscode.Uri.file(path.join(request.repository, relativePath));
+        item.contextValue = 'vdiffFile';
+        item.command = {
+            command: 'vdiff.openFileDiff',
+            title: 'Open Diff',
+            arguments: [file],
+        };
+        parentItems.push(item);
+    }
+    return root;
+}
+
+class ChangesTreeProvider {
+    constructor() {
+        this.request = undefined;
+        this.items = [];
+        this.emitter = new vscode.EventEmitter();
+        this.onDidChangeTreeData = this.emitter.event;
+    }
+
+    setRequest(request) {
+        this.request = request;
+        this.items = request ? buildTreeItems(request) : [];
+        this.emitter.fire();
+    }
+
+    getTreeItem(item) {
+        return item;
+    }
+
+    getChildren(item) {
+        return item ? item.children || [] : this.items;
+    }
 }
 
 async function openRequest(request) {
@@ -219,6 +297,10 @@ function processRequest(name) {
         try {
             fs.unlinkSync(file);
         } catch {}
+        if (treeProvider) {
+            treeProvider.setRequest(request);
+        }
+        vscode.commands.executeCommand('setContext', 'vdiff.hasChanges', true);
         openRequest(request).catch((error) => {
             log(`打开失败：${error && error.stack ? error.stack : error}`);
             vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
@@ -256,6 +338,41 @@ function activate(context) {
         `activate remote=${vscode.env.remoteName || '-'} ` +
             `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
             `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
+    );
+    treeProvider = new ChangesTreeProvider();
+    context.subscriptions.push(
+        vscode.window.createTreeView('vdiff.changes', {
+            treeDataProvider: treeProvider,
+            showCollapseAll: true,
+        })
+    );
+    context.subscriptions.push(
+        vscode.commands.registerCommand('vdiff.openFileDiff', async (file) => {
+            const request = treeProvider.request;
+            if (!request) {
+                return;
+            }
+            const git = await getGitApi();
+            const root = vscode.Uri.file(request.repository);
+            if (!git.getRepository(root)) {
+                await git.openRepository(root);
+            }
+            const emptyUri = (relativePath) =>
+                toGitUri(
+                    git,
+                    vscode.Uri.file(path.join(request.repository, relativePath)),
+                    request.emptyTree
+                );
+            const left =
+                file.leftRef === EMPTY_REF
+                    ? emptyUri(file.leftPath)
+                    : toUri(git, request, file.leftRef, file.leftPath);
+            const right =
+                file.rightRef === EMPTY_REF
+                    ? emptyUri(file.rightPath)
+                    : toUri(git, request, file.rightRef, file.rightPath);
+            await vscode.commands.executeCommand('vscode.diff', left, right, file.title);
+        })
     );
     scanQueue();
     watcher = fs.watch(QUEUE_DIR, { persistent: false }, scanQueue);

@@ -9,6 +9,22 @@ const Module = require('node:module');
 
 const calls = [];
 const errors = [];
+const registered = {};
+let capturedProvider;
+
+class TreeItem {
+    constructor(label, collapsibleState) {
+        this.label = label;
+        this.collapsibleState = collapsibleState;
+    }
+}
+
+class EventEmitter {
+    constructor() {
+        this.event = () => ({ dispose() {} });
+    }
+    fire() {}
+}
 
 function fileUri(fsPath) {
     return {
@@ -40,12 +56,28 @@ const vscode = {
     window: {
         createOutputChannel: () => ({ appendLine() {} }),
         showErrorMessage: (message) => errors.push(message),
+        createTreeView: (id, options) => {
+            capturedProvider = options.treeDataProvider;
+            return { dispose() {} };
+        },
     },
     commands: {
+        registerCommand: (id, handler) => {
+            registered[id] = handler;
+            return { dispose() {} };
+        },
         executeCommand: async (command, ...args) => {
             calls.push({ command, args });
         },
     },
+    TreeItem,
+    TreeItemCollapsibleState: { None: 0, Expanded: 1 },
+    ThemeIcon: class ThemeIcon {
+        constructor(id) {
+            this.id = id;
+        }
+    },
+    EventEmitter,
     extensions: {
         getExtension: (id) =>
             id === 'vscode.git'
@@ -132,8 +164,20 @@ test('review window opens multi diff editor with file tree resources', async () 
         manifest({
             repo: '/repo',
             files: [
-                { leftRef: '-', rightRef: 'feat', leftPath: 'a.txt', rightPath: 'a.txt', title: 'a' },
-                { leftRef: 'base', rightRef: 'feat', leftPath: 'b.txt', rightPath: 'b.txt', title: 'b' },
+                {
+                    leftRef: '-',
+                    rightRef: 'feat',
+                    leftPath: 'src/a.txt',
+                    rightPath: 'src/a.txt',
+                    title: 'a',
+                },
+                {
+                    leftRef: 'base',
+                    rightRef: 'feat',
+                    leftPath: 'src/sub/b.txt',
+                    rightPath: 'src/sub/b.txt',
+                    title: 'b',
+                },
             ],
         })
     );
@@ -151,6 +195,26 @@ test('review window opens multi diff editor with file tree resources', async () 
     assert.equal(options.resources[1].originalUri.ref, 'base');
     assert.equal(options.resources[1].modifiedUri.ref, 'feat');
     assert.equal(options.multiDiffSourceUri.scheme, 'vdiff-refs');
+    const roots = capturedProvider.getChildren();
+    assert.equal(roots.length, 1);
+    assert.equal(roots[0].label, 'src');
+    const level2 = capturedProvider.getChildren(roots[0]);
+    assert.deepEqual(
+        level2.map((item) => item.label),
+        ['a.txt', 'sub']
+    );
+    assert.equal(level2[0].description, 'A');
+    assert.equal(level2[0].command.command, 'vdiff.openFileDiff');
+    const sub = level2[1];
+    assert.equal(capturedProvider.getChildren(sub)[0].label, 'b.txt');
+    assert.ok(
+        calls.some(
+            (call) =>
+                call.command === 'setContext' &&
+                call.args[0] === 'vdiff.hasChanges' &&
+                call.args[1] === true
+        )
+    );
     assert.equal(fs.existsSync(requestFile), false);
     assert.deepEqual(errors, []);
 });

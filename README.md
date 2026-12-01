@@ -5,6 +5,8 @@
 - 每个差异文件一个原生 git diff 面板（和 SCM 里点文件一致，内容来自 Git 扩展虚拟文档）
 - 仓库不在当前窗口工作区时，自动让 VS Code 新开窗口打开该仓库并弹出 diff
 - 可选「Changes」多文件面板（`vdiff -m`）
+- Explorer 侧边栏（和 Outline 平级）提供 `vdiff Changes` 视图：目录/文件层级展示
+  变更文件，点击文件直接打开对应 diff
 
 ## 安装
 
