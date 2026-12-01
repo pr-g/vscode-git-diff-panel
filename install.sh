@@ -79,6 +79,34 @@ if [ -n "${server}" ] && [ -x "${server}" ]; then
     installed=1
 fi
 
+# code-server 没有 --profile，安装后把条目同步到现有 profile。
+profiles_dir="${HOME}/.vscode-server/data/User/profiles"
+if [ -f "${HOME}/.vscode-server/extensions/extensions.json" ] &&
+    [ -d "${profiles_dir}" ] && command -v node >/dev/null 2>&1; then
+    node - "${HOME}/.vscode-server/extensions/extensions.json" "${profiles_dir}" <<'NODE'
+const fs = require('fs');
+const path = require('path');
+const [registry, profilesDir] = process.argv.slice(2);
+const entry = (JSON.parse(fs.readFileSync(registry, 'utf8')) || []).find(
+    (item) => item.identifier && item.identifier.id === 'local.vdiff-panel'
+);
+if (entry) {
+    for (const name of fs.readdirSync(profilesDir)) {
+        const file = path.join(profilesDir, name, 'extensions.json');
+        let data = [];
+        try {
+            data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        } catch {}
+        data = data.filter(
+            (item) => !(item.identifier && item.identifier.id === 'local.vdiff-panel')
+        );
+        data.push(entry);
+        fs.writeFileSync(file, `${JSON.stringify(data, null, '\t')}\n`);
+    }
+}
+NODE
+fi
+
 if command -v code >/dev/null 2>&1 && [ -d "${HOME}/.vscode/extensions" ]; then
     if [ "${force}" = "1" ]; then
         code --install-extension "${vsix}" --force

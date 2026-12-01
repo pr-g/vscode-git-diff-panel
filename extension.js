@@ -56,16 +56,20 @@ function parseRequest(buffer) {
 }
 
 async function getGitApi() {
-    const extension = vscode.extensions.getExtension('vscode.git');
-    if (!extension) {
-        throw new Error('未找到内置 Git 扩展');
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+        const extension = vscode.extensions.getExtension('vscode.git');
+        if (extension) {
+            const exports = extension.isActive
+                ? extension.exports
+                : await extension.activate();
+            const api = exports && exports.getAPI ? exports.getAPI(1) : null;
+            if (api) {
+                return api;
+            }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    const exports = extension.isActive ? extension.exports : await extension.activate();
-    const api = exports && exports.getAPI ? exports.getAPI(1) : null;
-    if (!api) {
-        throw new Error('Git 扩展 API 不可用');
-    }
-    return api;
+    throw new Error('未找到内置 Git 扩展');
 }
 
 function toGitUri(git, uri, ref) {
@@ -132,14 +136,24 @@ function isInside(target, root) {
     return target === root || target.startsWith(base);
 }
 
+const WORKSPACE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
+// 评审窗口布局变更时改这个版本号，避免复用旧布局的窗口。
+const WORKSPACE_REVISION = '2';
+
 function vdiffWorkspaceFile(repository) {
-    const dir = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const key = crypto.createHash('sha1').update(repository).digest('hex').slice(0, 12);
-    const file = path.join(dir, `${path.basename(repository)}-${key}.code-workspace`);
+    fs.mkdirSync(WORKSPACE_DIR, { recursive: true, mode: 0o700 });
+    const key = crypto
+        .createHash('sha1')
+        .update(`${repository}|${WORKSPACE_REVISION}`)
+        .digest('hex')
+        .slice(0, 12);
+    const root = path.join(WORKSPACE_DIR, `${path.basename(repository)}-${key}`);
+    const emptyFolder = path.join(root, 'empty');
+    fs.mkdirSync(emptyFolder, { recursive: true, mode: 0o700 });
+    const file = path.join(WORKSPACE_DIR, `${path.basename(repository)}-${key}.code-workspace`);
     const content = {
-        folders: [{ path: repository }],
-        // 专用评审窗口里用单列（inline）diff，不影响用户自己的其他窗口。
+        // 评审窗口只挂一个空目录，不加载项目；仓库由扩展通过 Git API 打开。
+        folders: [{ path: emptyFolder }],
         settings: { 'diffEditor.renderSideBySide': false },
     };
     fs.writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
@@ -174,18 +188,15 @@ function processRequest(name) {
         log(`忽略无效请求：${name}`);
         return;
     }
-    const folders = vscode.workspace.workspaceFolders || [];
-    const inWorkspace = folders.some((folder) =>
-        isInside(request.repository, folder.uri.fsPath)
-    );
-    const inVdiffWorkspace = inWorkspace && !!vscode.workspace.workspaceFile;
+    const workspaceFile = vscode.workspace.workspaceFile;
+    const isReviewWindow =
+        !!workspaceFile && isInside(workspaceFile.fsPath, WORKSPACE_DIR);
     fileLog(
         `request ${name} panel=${request.panel} repo=${request.repository} ` +
-            `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
-            `folders=${folders.map((folder) => folder.uri.fsPath).join(',')} ` +
-            `inWorkspace=${inWorkspace}`
+            `workspace=${workspaceFile ? workspaceFile.fsPath : '-'} ` +
+            `reviewWindow=${isReviewWindow}`
     );
-    if (inVdiffWorkspace) {
+    if (isReviewWindow) {
         try {
             fs.unlinkSync(file);
         } catch {}
@@ -206,10 +217,10 @@ function processRequest(name) {
         return;
     }
     // 新开一个带 inline diff 设置的专用 workspace 窗口。
-    const workspaceFile = vdiffWorkspaceFile(request.repository);
+    const reviewFile = vdiffWorkspaceFile(request.repository);
     vscode.commands.executeCommand(
         'vscode.openFolder',
-        vscode.Uri.file(workspaceFile),
+        vscode.Uri.file(reviewFile),
         { forceNewWindow: true }
     );
 }
