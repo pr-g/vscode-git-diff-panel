@@ -136,4 +136,15 @@ if [ "${installed}" = "0" ]; then
     exit 1
 fi
 
+# 先放一个 CLI 软链，重载窗口后插件还会补齐 shell 补全。
+cli_dir="${HOME}/.local/bin"
+cli_target="${cli_dir}/vdiff"
+if [ ! -e "${cli_target}" ] && [ ! -L "${cli_target}" ]; then
+    mkdir -p "${cli_dir}"
+    ln -s "${source_dir}/bin/vdiff" "${cli_target}"
+    printf '已安装 CLI：%s -> %s\n' "${cli_target}" "${source_dir}/bin/vdiff"
+else
+    printf '保留已有 CLI：%s\n' "${cli_target}"
+fi
+
 printf '安装完成；重载 VS Code 窗口后生效。\n'
