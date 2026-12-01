@@ -33,9 +33,12 @@ VDIFF1 <panel> <repo> <title> <emptyTree> <count>
 
 ## 与新窗口
 
-- 仓库在当前窗口的工作区里：直接在当前窗口打开。
-- 否则：写 `<request>.delegated` 标记，并 `vscode.openFolder(forceNewWindow)`；
-  新窗口里的扩展会接手请求并打开 diff。
+- 插件会为仓库生成 `~/.cache/configfiles/vdiff/workspaces/<repo>-<hash>.code-workspace`，
+  里面只有一个仓库文件夹，并设置 `diffEditor.renderSideBySide: false`（单列 inline）。
+- 收到请求后把 `<request>.req` 原子重命名为 `<request>.delegated` 认领，
+  再用 `vscode.openFolder(forceNewWindow)` 打开这个 workspace 窗口；
+  该窗口里的扩展接手请求并打开 diff。
+- 因此 diff 始终在**独立的评审窗口**里，且是单列视图，不影响用户其他窗口的 diff 布局。
 
 ## 卸载
 

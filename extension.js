@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -123,8 +124,22 @@ function isInside(target, root) {
     return target === root || target.startsWith(base);
 }
 
+function vdiffWorkspaceFile(repository) {
+    const dir = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const key = crypto.createHash('sha1').update(repository).digest('hex').slice(0, 12);
+    const file = path.join(dir, `${path.basename(repository)}-${key}.code-workspace`);
+    const content = {
+        folders: [{ path: repository }],
+        // 专用评审窗口里用单列（inline）diff，不影响用户自己的其他窗口。
+        settings: { 'diffEditor.renderSideBySide': false },
+    };
+    fs.writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
+    return file;
+}
+
 function processRequest(name) {
-    if (!name.endsWith('.req')) {
+    if (!name.endsWith('.req') && !name.endsWith('.delegated')) {
         return;
     }
     const file = path.join(QUEUE_DIR, name);
@@ -155,33 +170,34 @@ function processRequest(name) {
     const inWorkspace = folders.some((folder) =>
         isInside(request.repository, folder.uri.fsPath)
     );
-    if (!inWorkspace) {
-        const marker = `${file}.delegated`;
-        if (fs.existsSync(marker)) {
-            return;
-        }
+    const inVdiffWorkspace = inWorkspace && !!vscode.workspace.workspaceFile;
+    if (inVdiffWorkspace) {
         try {
-            fs.writeFileSync(marker, '1', { mode: 0o600 });
-        } catch {
-            return;
-        }
-        // 让 VS Code 在新窗口打开该仓库；新窗口里的本扩展会接手请求。
-        vscode.commands.executeCommand(
-            'vscode.openFolder',
-            vscode.Uri.file(request.repository),
-            { forceNewWindow: true }
-        );
+            fs.unlinkSync(file);
+        } catch {}
+        openRequest(request).catch((error) => {
+            log(`打开失败：${error && error.stack ? error.stack : error}`);
+            vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
+        });
         return;
     }
-    for (const candidate of [file, `${file}.delegated`]) {
-        try {
-            fs.unlinkSync(candidate);
-        } catch {}
+    if (name.endsWith('.delegated')) {
+        return;
     }
-    openRequest(request).catch((error) => {
-        log(`打开失败：${error && error.stack ? error.stack : error}`);
-        vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
-    });
+    // 原子认领请求，避免多个窗口重复开窗。
+    const claimed = file.replace(/\.req$/, '.delegated');
+    try {
+        fs.renameSync(file, claimed);
+    } catch {
+        return;
+    }
+    // 新开一个带 inline diff 设置的专用 workspace 窗口。
+    const workspaceFile = vdiffWorkspaceFile(request.repository);
+    vscode.commands.executeCommand(
+        'vscode.openFolder',
+        vscode.Uri.file(workspaceFile),
+        { forceNewWindow: true }
+    );
 }
 
 function scanQueue() {
