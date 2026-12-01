@@ -1,0 +1,207 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vscode = require('vscode');
+
+const QUEUE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'requests');
+const EMPTY_REF = '-';
+const MAX_REQUEST_AGE_MS = 5 * 60 * 1000;
+
+let channel;
+let watcher;
+
+function log(message) {
+    if (!channel) {
+        channel = vscode.window.createOutputChannel('vdiff');
+    }
+    channel.appendLine(message);
+}
+
+function parseRequest(buffer) {
+    const parts = buffer.toString('utf8').split('\0');
+    if (parts[0] !== 'VDIFF1') {
+        return null;
+    }
+    const panel = parts[1] === 'changes' ? 'changes' : 'diff';
+    const repository = parts[2];
+    const title = parts[3];
+    const emptyTree = parts[4];
+    const count = Number.parseInt(parts[5], 10);
+    if (!repository || !emptyTree || !Number.isFinite(count) || count < 0) {
+        return null;
+    }
+    const files = [];
+    let index = 6;
+    for (let i = 0; i < count; i += 1) {
+        files.push({
+            leftRef: parts[index++],
+            rightRef: parts[index++],
+            leftPath: parts[index++],
+            rightPath: parts[index++],
+            title: parts[index++],
+        });
+    }
+    return { panel, repository, title: title || 'Git diff', emptyTree, files };
+}
+
+async function getGitApi() {
+    const extension = vscode.extensions.getExtension('vscode.git');
+    if (!extension) {
+        throw new Error('未找到内置 Git 扩展');
+    }
+    const exports = extension.isActive ? extension.exports : await extension.activate();
+    const api = exports && exports.getAPI ? exports.getAPI(1) : null;
+    if (!api) {
+        throw new Error('Git 扩展 API 不可用');
+    }
+    return api;
+}
+
+function toGitUri(git, uri, ref) {
+    if (typeof git.toGitUri === 'function') {
+        return git.toGitUri(uri, ref);
+    }
+    return uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) });
+}
+
+function toUri(git, request, ref, relativePath) {
+    const fileUri = vscode.Uri.file(path.join(request.repository, relativePath));
+    if (ref === EMPTY_REF) {
+        return toGitUri(git, fileUri, request.emptyTree);
+    }
+    if (ref === '') {
+        return fileUri;
+    }
+    return toGitUri(git, fileUri, ref);
+}
+
+async function openRequest(request) {
+    const git = await getGitApi();
+    const root = vscode.Uri.file(request.repository);
+    const repository = git.getRepository(root) || (await git.openRepository(root));
+    if (!repository) {
+        throw new Error(`Git 仓库未打开：${request.repository}`);
+    }
+    const resources = request.files.map((file) => [
+        toUri(git, request, file.leftRef, file.leftPath),
+        toUri(git, request, file.rightRef, file.rightPath),
+    ]);
+    if (resources.length === 0) {
+        return;
+    }
+    if (request.panel === 'changes') {
+        try {
+            await vscode.commands.executeCommand('vscode.changes', request.title, resources);
+            return;
+        } catch (error) {
+            log(`vscode.changes 不可用，改为逐文件打开：${error}`);
+        }
+    }
+    for (let i = 0; i < resources.length; i += 1) {
+        const [left, right] = resources[i];
+        await vscode.commands.executeCommand(
+            'vscode.diff',
+            left,
+            right,
+            request.files[i].title || path.basename(right.path)
+        );
+    }
+}
+
+function readQueue() {
+    try {
+        return fs.readdirSync(QUEUE_DIR);
+    } catch {
+        return [];
+    }
+}
+
+function isInside(target, root) {
+    const base = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    return target === root || target.startsWith(base);
+}
+
+function processRequest(name) {
+    if (!name.endsWith('.req')) {
+        return;
+    }
+    const file = path.join(QUEUE_DIR, name);
+    let buffer;
+    let stats;
+    try {
+        stats = fs.statSync(file);
+        buffer = fs.readFileSync(file);
+    } catch {
+        return;
+    }
+    if (Date.now() - stats.mtimeMs > MAX_REQUEST_AGE_MS) {
+        try {
+            fs.unlinkSync(file);
+        } catch {}
+        log(`忽略过期请求：${name}`);
+        return;
+    }
+    const request = parseRequest(buffer);
+    if (!request) {
+        try {
+            fs.unlinkSync(file);
+        } catch {}
+        log(`忽略无效请求：${name}`);
+        return;
+    }
+    const folders = vscode.workspace.workspaceFolders || [];
+    const inWorkspace = folders.some((folder) =>
+        isInside(request.repository, folder.uri.fsPath)
+    );
+    if (!inWorkspace) {
+        const marker = `${file}.delegated`;
+        if (fs.existsSync(marker)) {
+            return;
+        }
+        try {
+            fs.writeFileSync(marker, '1', { mode: 0o600 });
+        } catch {
+            return;
+        }
+        // 让 VS Code 在新窗口打开该仓库；新窗口里的本扩展会接手请求。
+        vscode.commands.executeCommand(
+            'vscode.openFolder',
+            vscode.Uri.file(request.repository),
+            { forceNewWindow: true }
+        );
+        return;
+    }
+    for (const candidate of [file, `${file}.delegated`]) {
+        try {
+            fs.unlinkSync(candidate);
+        } catch {}
+    }
+    openRequest(request).catch((error) => {
+        log(`打开失败：${error && error.stack ? error.stack : error}`);
+        vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
+    });
+}
+
+function scanQueue() {
+    for (const name of readQueue()) {
+        processRequest(name);
+    }
+}
+
+function activate(context) {
+    fs.mkdirSync(QUEUE_DIR, { recursive: true, mode: 0o700 });
+    scanQueue();
+    watcher = fs.watch(QUEUE_DIR, { persistent: false }, scanQueue);
+    context.subscriptions.push({ dispose: () => watcher && watcher.close() });
+}
+
+function deactivate() {
+    if (watcher) {
+        watcher.close();
+        watcher = undefined;
+    }
+}
+
+module.exports = { activate, deactivate };
