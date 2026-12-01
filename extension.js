@@ -169,13 +169,67 @@ class ChangesTreeProvider {
     }
 }
 
-async function openRequest(request) {
-    const git = await getGitApi();
+function multiDiffSource(request) {
+    return vscode.Uri.from({
+        scheme: 'vdiff-refs',
+        path: `${request.repository}/${request.title}`,
+    });
+}
+
+function buildMultiDiffResources(git, request) {
+    return request.files.map((file) => ({
+        originalUri:
+            file.leftRef === EMPTY_REF
+                ? undefined
+                : toUri(git, request, file.leftRef, file.leftPath),
+        modifiedUri:
+            file.rightRef === EMPTY_REF
+                ? undefined
+                : toUri(git, request, file.rightRef, file.rightPath),
+    }));
+}
+
+async function openMultiDiff(git, request, revealFile) {
+    const options = {
+        multiDiffSourceUri: multiDiffSource(request),
+        title: request.title,
+        resources: buildMultiDiffResources(git, request),
+    };
+    if (revealFile) {
+        options.reveal =
+            revealFile.rightRef === EMPTY_REF
+                ? {
+                      originalUri: toUri(
+                          git,
+                          request,
+                          revealFile.leftRef,
+                          revealFile.leftPath
+                      ),
+                  }
+                : {
+                      modifiedUri: toUri(
+                          git,
+                          request,
+                          revealFile.rightRef,
+                          revealFile.rightPath
+                      ),
+                  };
+    }
+    await vscode.commands.executeCommand('_workbench.openMultiDiffEditor', options);
+}
+
+async function ensureRepository(git, request) {
     const root = vscode.Uri.file(request.repository);
     const repository = git.getRepository(root) || (await git.openRepository(root));
     if (!repository) {
         throw new Error(`Git 仓库未打开：${request.repository}`);
     }
+    return repository;
+}
+
+async function openRequest(request) {
+    const git = await getGitApi();
+    await ensureRepository(git, request);
     const resources = request.files.map((file) => [
         toUri(git, request, file.leftRef, file.leftPath),
         toUri(git, request, file.rightRef, file.rightPath),
@@ -185,26 +239,7 @@ async function openRequest(request) {
     }
     if (request.panel === 'changes') {
         try {
-            // Git 扩展的「Compare」面板用的是这个内部命令，才有变更文件树。
-            const multiResources = request.files.map((file) => ({
-                originalUri:
-                    file.leftRef === EMPTY_REF
-                        ? undefined
-                        : toUri(git, request, file.leftRef, file.leftPath),
-                modifiedUri:
-                    file.rightRef === EMPTY_REF
-                        ? undefined
-                        : toUri(git, request, file.rightRef, file.rightPath),
-            }));
-            const source = vscode.Uri.from({
-                scheme: 'vdiff-refs',
-                path: `${request.repository}/${request.title}`,
-            });
-            await vscode.commands.executeCommand('_workbench.openMultiDiffEditor', {
-                multiDiffSourceUri: source,
-                title: request.title,
-                resources: multiResources,
-            });
+            await openMultiDiff(git, request);
             return;
         } catch (error) {
             log(`多文件面板不可用，改为逐文件打开：${error}`);
@@ -354,9 +389,13 @@ function activate(context) {
                 return;
             }
             const git = await getGitApi();
-            const root = vscode.Uri.file(request.repository);
-            if (!git.getRepository(root)) {
-                await git.openRepository(root);
+            await ensureRepository(git, request);
+            try {
+                // 定位到多文件面板里的这个文件，保留跨文件 next/prev 导航。
+                await openMultiDiff(git, request, file);
+                return;
+            } catch (error) {
+                log(`定位多文件面板失败，改为单文件 diff：${error}`);
             }
             const emptyUri = (relativePath) =>
                 toGitUri(

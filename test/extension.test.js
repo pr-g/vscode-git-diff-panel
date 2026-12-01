@@ -217,6 +217,16 @@ test('review window opens multi diff editor with file tree resources', async () 
     );
     assert.equal(fs.existsSync(requestFile), false);
     assert.deepEqual(errors, []);
+
+    calls.length = 0;
+    await registered['vdiff.openFileDiff'](level2[0].command.arguments[0]);
+    await delay(20);
+    const revealCall = calls.find(
+        (call) => call.command === '_workbench.openMultiDiffEditor'
+    );
+    assert.ok(revealCall, JSON.stringify(calls));
+    assert.equal(revealCall.args[0].reveal.modifiedUri.scheme, 'git');
+    assert.equal(revealCall.args[0].reveal.modifiedUri.ref, 'feat');
 });
 
 test('plain window claims request and opens review workspace', async () => {
