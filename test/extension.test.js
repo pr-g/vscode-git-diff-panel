@@ -167,15 +167,15 @@ test('review window opens multi diff editor with file tree resources', async () 
                 {
                     leftRef: '-',
                     rightRef: 'feat',
-                    leftPath: 'src/a.txt',
-                    rightPath: 'src/a.txt',
+                    leftPath: 'aa/bbb/ccc/a.txt',
+                    rightPath: 'aa/bbb/ccc/a.txt',
                     title: 'a',
                 },
                 {
                     leftRef: 'base',
                     rightRef: 'feat',
-                    leftPath: 'src/sub/b.txt',
-                    rightPath: 'src/sub/b.txt',
+                    leftPath: 'aa/bbb/ddd/b.txt',
+                    rightPath: 'aa/bbb/ddd/b.txt',
                     title: 'b',
                 },
             ],
@@ -197,16 +197,18 @@ test('review window opens multi diff editor with file tree resources', async () 
     assert.equal(options.multiDiffSourceUri.scheme, 'vdiff-refs');
     const roots = capturedProvider.getChildren();
     assert.equal(roots.length, 1);
-    assert.equal(roots[0].label, 'src');
+    assert.equal(roots[0].label, 'aa/bbb');
     const level2 = capturedProvider.getChildren(roots[0]);
     assert.deepEqual(
         level2.map((item) => item.label),
-        ['a.txt', 'sub']
+        ['ccc', 'ddd']
     );
-    assert.equal(level2[0].description, 'A');
-    assert.equal(level2[0].command.command, 'vdiff.openFileDiff');
-    const sub = level2[1];
-    assert.equal(capturedProvider.getChildren(sub)[0].label, 'b.txt');
+    const cccFiles = capturedProvider.getChildren(level2[0]);
+    assert.equal(cccFiles[0].label, 'a.txt');
+    assert.equal(cccFiles[0].description, 'A');
+    assert.equal(cccFiles[0].command.command, 'vdiff.openFileDiff');
+    const dddFiles = capturedProvider.getChildren(level2[1]);
+    assert.equal(dddFiles[0].label, 'b.txt');
     assert.ok(
         calls.some(
             (call) =>
@@ -219,7 +221,7 @@ test('review window opens multi diff editor with file tree resources', async () 
     assert.deepEqual(errors, []);
 
     calls.length = 0;
-    await registered['vdiff.openFileDiff'](level2[0].command.arguments[0]);
+    await registered['vdiff.openFileDiff'](cccFiles[0].command.arguments[0]);
     await delay(20);
     const revealCall = calls.find(
         (call) => call.command === '_workbench.openMultiDiffEditor'

@@ -143,7 +143,26 @@ function buildTreeItems(request) {
         };
         parentItems.push(item);
     }
+    compactTreeItems(root);
     return root;
+}
+
+function compactTreeItems(items) {
+    for (const item of items) {
+        if (item.contextValue !== 'vdiffFolder') {
+            continue;
+        }
+        compactTreeItems(item.children);
+        // 只有一个子目录时合并路径，避免 aa > bbb > ccc 这种单链。
+        while (
+            item.children.length === 1 &&
+            item.children[0].contextValue === 'vdiffFolder'
+        ) {
+            const child = item.children[0];
+            item.label = `${item.label}/${child.label}`;
+            item.children = child.children;
+        }
+    }
 }
 
 class ChangesTreeProvider {

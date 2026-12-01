@@ -3,7 +3,7 @@
   "displayName": "vdiff panel",
   "description": "Open Git diffs from the terminal in VS Code's Changes editor",
   "publisher": "local",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "engines": {
     "vscode": "^1.80.0"
   },
