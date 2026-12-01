@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
+const { version: EXTENSION_VERSION } = require('./package.json');
 
 const QUEUE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'requests');
 const LOG_FILE = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'extension.log');
@@ -335,7 +336,7 @@ function scanQueue() {
 function activate(context) {
     fs.mkdirSync(QUEUE_DIR, { recursive: true, mode: 0o700 });
     fileLog(
-        `activate remote=${vscode.env.remoteName || '-'} ` +
+        `activate v${EXTENSION_VERSION} remote=${vscode.env.remoteName || '-'} ` +
             `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
             `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
     );
@@ -372,6 +373,18 @@ function activate(context) {
                     ? emptyUri(file.rightPath)
                     : toUri(git, request, file.rightRef, file.rightPath);
             await vscode.commands.executeCommand('vscode.diff', left, right, file.title);
+        })
+    );
+    context.subscriptions.push(
+        vscode.commands.registerCommand('vdiff.ping', async () => {
+            const folders = (vscode.workspace.workspaceFolders || [])
+                .map((folder) => folder.uri.fsPath)
+                .join(', ');
+            vscode.window.showInformationMessage(
+                `vdiff-panel ${EXTENSION_VERSION} 已加载；` +
+                    `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'}；` +
+                    `folders=${folders || '-'}`
+            );
         })
     );
     scanQueue();

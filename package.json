@@ -3,7 +3,7 @@
   "displayName": "vdiff panel",
   "description": "Open Git diffs from the terminal in VS Code's Changes editor",
   "publisher": "local",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -20,15 +20,24 @@
       "explorer": [
         {
           "id": "vdiff.changes",
-          "name": "vdiff Changes",
-          "when": "vdiff.hasChanges"
+          "name": "vdiff Changes"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "vdiff.changes",
+        "contents": "运行 vdiff 后在这里显示变更文件。"
+      }
+    ],
     "commands": [
       {
         "command": "vdiff.openFileDiff",
         "title": "Open Diff"
+      },
+      {
+        "command": "vdiff.ping",
+        "title": "vdiff: 检查插件状态"
       }
     ]
   },
