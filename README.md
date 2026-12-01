@@ -9,8 +9,8 @@
 ## 安装
 
 ```bash
-./install.sh            # 装到 ~/.vscode-server/extensions 或 ~/.vscode/extensions
-./install.sh --force    # 已安装时覆盖
+./install.sh            # 打包 VSIX，装到 Remote-SSH 服务端或本机 VS Code
+./install.sh --force    # 已安装时更新
 ```
 
 安装后重载 VS Code 窗口（Developer: Reload Window）。

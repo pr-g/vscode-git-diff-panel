@@ -6,11 +6,9 @@ force=0
 
 usage() {
     cat <<'EOF'
-用法：install-vdiff-extension [--force]
+用法：./install.sh [--force]
 
-把本仓库的 vdiff-panel 安装到本机 VS Code / Remote-SSH 的扩展目录。
-目标已存在时默认保留并提示，--force 才覆盖。
-
+打包 VSIX 并安装到本机 VS Code / Remote-SSH 的扩展目录。
 安装后需要重载 VS Code 窗口（Developer: Reload Window）。
 EOF
 }
@@ -37,40 +35,53 @@ if [ ! -f "${source_dir}/package.json" ]; then
     exit 1
 fi
 
+if ! command -v npx >/dev/null 2>&1; then
+    printf 'install-vdiff-extension: 需要 npx（Node.js）来打包 VSIX\n' >&2
+    exit 127
+fi
+
 version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "${source_dir}/package.json" | head -n 1)"
 if [ -z "${version}" ]; then
     printf 'install-vdiff-extension: 无法读取 package.json 版本\n' >&2
     exit 1
 fi
-target_name="local.vdiff-panel-${version}"
 
-roots="${HOME}/.vscode-server/extensions
-${HOME}/.vscode/extensions
-${HOME}/.vscode-server-insiders/extensions
-${HOME}/.vscode-insiders/extensions"
+tmp="$(mktemp -d)"
+trap 'rm -rf "${tmp}"' EXIT
+vsix="${tmp}/vdiff-panel-${version}.vsix"
 
-found=0
-while IFS= read -r root; do
-    [ -d "${root}" ] || continue
-    found=1
-    target="${root}/${target_name}"
-    if [ -e "${target}" ] && [ "${force}" != "1" ]; then
-        printf '保留现有：%s（--force 覆盖）\n' "${target}"
-        continue
+if ! (cd "${source_dir}" && npx --yes @vscode/vsce package \
+    --allow-missing-repository --out "${vsix}" >/dev/null); then
+    printf 'install-vdiff-extension: VSIX 打包失败\n' >&2
+    exit 1
+fi
+
+installed=0
+
+server="$(ls -1dt "${HOME}"/.vscode-server/cli/servers/*/server/bin/code-server \
+    "${HOME}"/.vscode-server/bin/*/bin/code-server 2>/dev/null | head -n 1)"
+if [ -n "${server}" ] && [ -x "${server}" ]; then
+    if [ "${force}" = "1" ]; then
+        "${server}" --extensions-dir "${HOME}/.vscode-server/extensions" \
+            --install-extension "${vsix}" --force
+    else
+        "${server}" --extensions-dir "${HOME}/.vscode-server/extensions" \
+            --install-extension "${vsix}"
     fi
-    for stale in "${root}"/local.vdiff-panel-*; do
-        [ -e "${stale}" ] || continue
-        rm -rf "${stale}"
-    done
-    cp -R "${source_dir}" "${target}"
-    printf '已安装：%s\n' "${target}"
-done <<EOF
-${roots}
-EOF
+    installed=1
+fi
 
-if [ "${found}" = "0" ]; then
-    printf 'install-vdiff-extension: 未找到 VS Code 扩展目录\n' >&2
-    printf '  需要 ~/.vscode-server/extensions（Remote-SSH）或 ~/.vscode/extensions（本机）。\n' >&2
+if command -v code >/dev/null 2>&1 && [ -d "${HOME}/.vscode/extensions" ]; then
+    if [ "${force}" = "1" ]; then
+        code --install-extension "${vsix}" --force
+    else
+        code --install-extension "${vsix}"
+    fi
+    installed=1
+fi
+
+if [ "${installed}" = "0" ]; then
+    printf 'install-vdiff-extension: 未找到可安装的 VS Code 服务端或本机 code 命令\n' >&2
     exit 1
 fi
 
