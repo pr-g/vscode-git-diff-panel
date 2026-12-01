@@ -8,7 +8,7 @@ usage() {
     cat <<'EOF'
 用法：install-vdiff-extension [--force]
 
-把 configs/vscode/vdiff-panel 安装到本机 VS Code / Remote-SSH 的扩展目录。
+把本仓库的 vdiff-panel 安装到本机 VS Code / Remote-SSH 的扩展目录。
 目标已存在时默认保留并提示，--force 才覆盖。
 
 安装后需要重载 VS Code 窗口（Developer: Reload Window）。
