@@ -58,8 +58,16 @@ fi
 
 installed=0
 
-server="$(ls -1dt "${HOME}"/.vscode-server/cli/servers/*/server/bin/code-server \
-    "${HOME}"/.vscode-server/bin/*/bin/code-server 2>/dev/null | head -n 1)"
+server=""
+for candidate in \
+    "${HOME}"/.vscode-server/cli/servers/*/server/bin/code-server \
+    "${HOME}"/.vscode-server/bin/*/bin/code-server
+do
+    [ -x "${candidate}" ] || continue
+    if [ -z "${server}" ] || [ "${candidate}" -nt "${server}" ]; then
+        server="${candidate}"
+    fi
+done
 if [ -n "${server}" ] && [ -x "${server}" ]; then
     if [ "${force}" = "1" ]; then
         "${server}" --extensions-dir "${HOME}/.vscode-server/extensions" \

@@ -7,11 +7,19 @@ const path = require('path');
 const vscode = require('vscode');
 
 const QUEUE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'requests');
+const LOG_FILE = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'extension.log');
 const EMPTY_REF = '-';
 const MAX_REQUEST_AGE_MS = 5 * 60 * 1000;
 
 let channel;
 let watcher;
+
+function fileLog(message) {
+    try {
+        fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+        fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${message}\n`);
+    } catch {}
+}
 
 function log(message) {
     if (!channel) {
@@ -171,6 +179,12 @@ function processRequest(name) {
         isInside(request.repository, folder.uri.fsPath)
     );
     const inVdiffWorkspace = inWorkspace && !!vscode.workspace.workspaceFile;
+    fileLog(
+        `request ${name} panel=${request.panel} repo=${request.repository} ` +
+            `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
+            `folders=${folders.map((folder) => folder.uri.fsPath).join(',')} ` +
+            `inWorkspace=${inWorkspace}`
+    );
     if (inVdiffWorkspace) {
         try {
             fs.unlinkSync(file);
@@ -208,6 +222,11 @@ function scanQueue() {
 
 function activate(context) {
     fs.mkdirSync(QUEUE_DIR, { recursive: true, mode: 0o700 });
+    fileLog(
+        `activate remote=${vscode.env.remoteName || '-'} ` +
+            `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
+            `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
+    );
     scanQueue();
     watcher = fs.watch(QUEUE_DIR, { persistent: false }, scanQueue);
     context.subscriptions.push({ dispose: () => watcher && watcher.close() });
