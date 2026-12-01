@@ -49,8 +49,11 @@ The terminal command is **`vdiff`**; the Marketplace extension is
 - The built-in Git extension.
 - Remote-SSH is optional. When used, install the extension on the remote side
   (VS Code does this automatically from the Marketplace).
-- `fzf` is optional, only for `vdiff -b`, `vdiff -t`, `vdiff -s`, and
-  `vdiff -w`.
+- The bundled `vdiff` CLI is a bash script, so local use outside a remote host
+  needs Linux, macOS, or WSL. The extension itself also runs on Windows, but
+  the CLI is not available in native PowerShell.
+- `fzf` is optional, only for `vdiff -b`, `vdiff -t`, `vdiff -r`, `vdiff -s`,
+  and `vdiff -w`.
 
 ## Install
 
@@ -87,14 +90,25 @@ Remote-SSH that is the remote machine. Reload the VS Code window afterwards
 
 ## Companion CLI
 
-The extension listens to a request queue; it does not guess which diff you
-want. Install the companion CLI from this repository:
+The extension bundles `bin/vdiff` in the VSIX. On activation it installs:
+
+- `~/.local/bin/vdiff` (symlink to the bundled script)
+- bash completion in `~/.local/share/bash-completion/completions/vdiff`
+- zsh completion in `~/.local/share/zsh/site-functions/_vdiff`
+- fish completion in `~/.config/fish/completions/vdiff.fish`
+
+Make sure `~/.local/bin` is on `PATH`, then run `vdiff` inside any Git
+repository. If the CLI was not installed (for example because the workspace is
+untrusted or `vdiff.installCli` is `off`), run the command
+`vdiff: 安装/更新命令行工具`, or install it manually:
 
 ```bash
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
 ```
 
-Make sure `~/.local/bin` is on `PATH`. Then, inside any Git repository:
+The extension and the CLI must run on the same machine. For Remote-SSH, run
+`vdiff` in the Remote-SSH integrated terminal (or another shell on the remote
+host); for a local workspace, run it on the local machine.
 
 ```bash
 vdiff                          # working tree changes
@@ -104,8 +118,11 @@ vdiff main..feature            # explicit revision range
 vdiff -b                       # pick one branch with fzf
 vdiff -b -b                    # pick base and target branches
 vdiff -t                       # pick one tag with fzf
+vdiff -r                       # pick a branch, tag, or recent commit
 vdiff -w                       # pick another worktree with fzf
 vdiff -w -b                    # pick a worktree, then a branch
+vdiff --reuse main             # open in the receiving window
+vdiff --window main            # force a dedicated review window
 vdiff -s main feature          # pick changed files before opening
 vdiff -f main feature          # one native diff editor per file
 vdiff -p main feature          # write a .diff file and open it as text
@@ -123,13 +140,54 @@ vdiff -b -b       # first pick = base, second pick = target
 vdiff -t -t       # same for tags
 ```
 
+`-r` combines local branches, remote branches, tags, and the most recent 50
+commits in one picker.
+
 `-w` lists `git worktree list` entries, including the current worktree and
 detached worktrees. The diff then runs entirely inside the selected worktree,
 and the review request points at that worktree's path.
 
+## Open modes
+
+`vdiff.openMode` controls where a request is shown:
+
+- `dedicated` (default): open a new review window with only the changed files.
+- `reuse`: handle the request in the window that receives it, without opening
+  a new window.
+
+The CLI flags override the setting per invocation:
+
+```bash
+vdiff --reuse main feature
+vdiff --window main feature
+```
+
+In `reuse` mode, every VS Code window watches the queue. The first window to
+atomically claim the request handles it, which is normally the window whose
+terminal you used. With many windows on the same machine, `dedicated` is more
+predictable.
+
+## Shell completion
+
+The CLI can print completion scripts directly:
+
+```bash
+vdiff --completion bash
+vdiff --completion zsh
+vdiff --completion fish
+```
+
+The extension installs them automatically when possible. For zsh, make sure the
+user site-functions directory is in `fpath`:
+
+```zsh
+fpath=(~/.local/share/zsh/site-functions $fpath)
+autoload -Uz compinit && compinit
+```
+
 ## What the extension opens
 
-For a normal request, the extension:
+For a dedicated request, the extension:
 
 1. Atomically claims the request file from
    `~/.cache/configfiles/vdiff/requests/`.
@@ -138,6 +196,9 @@ For a normal request, the extension:
 3. Opens that workspace in a new window.
 4. In the review window, opens the native multi-file diff editor with the
    changed files and fills the `vdiff Changes` Explorer view.
+
+For a `reuse` request, steps 2–3 are skipped and the receiving window opens the
+diff directly.
 
 `-f` switches to one `vscode.diff` editor per file. `-p` skips the extension
 and opens a plain `.diff` file as text.
@@ -151,14 +212,16 @@ and opens a plain `.diff` file as text.
 
 ## How it works
 
-The CLI writes a NUL-separated request:
+The CLI writes a NUL-separated `VDIFF2` request:
 
 ```text
-VDIFF1 <panel> <repo> <title> <emptyTree> <count>
+VDIFF2 <panel> <repo> <title> <emptyTree> <count> <openMode>
 per file: <leftRef> <rightRef> <leftPath> <rightPath> <title>
 ```
 
 - `panel` is `changes` or `diff`.
+- `openMode` is `reuse`, `dedicated`, or empty (use the `vdiff.openMode`
+  setting).
 - `~` means the index; an empty ref means the real working-tree file; `-` means
   the empty-tree side of an add or delete.
 
@@ -181,8 +244,13 @@ request files and talks to the built-in Git extension.
   Two extensions listening to the same queue will race for requests.
 - **Remote-SSH.** Install `./install.sh` on the remote host and run `vdiff` from
   the Remote-SSH integrated terminal.
-- **No fzf.** `-b`, `-t`, `-s`, and `-w` need `fzf`; plain revision arguments
-  do not.
+- **No fzf.** `-b`, `-t`, `-r`, `-s`, and `-w` need `fzf`; plain revision
+  arguments do not.
+- **`vdiff: command not found`.** Check `~/.local/bin` is on `PATH`, or run
+  `vdiff: 安装/更新命令行工具`.
+- **Local workspace sees nothing.** The CLI writes to the home directory of the
+  machine it runs on, and the extension reads the home directory of the
+  extension host. Run both on the same side (local or remote).
 
 ## Development
 

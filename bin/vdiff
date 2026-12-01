@@ -14,7 +14,11 @@ usage() {
   vdiff base..target        直接使用指定 revision range
   vdiff -b                  用 fzf 选择分支（可重复两次）
   vdiff -t                  用 fzf 选择 tag（可重复两次）
+  vdiff -r                  用 fzf 选择分支、tag 或最近提交（可重复两次）
   vdiff -w                  用 fzf 选择 worktree
+  vdiff --reuse             在收到请求的已有窗口中打开
+  vdiff --window            强制新开独立评审窗口
+  vdiff --completion SHELL  输出 bash/zsh/fish 补全脚本
   vdiff -s [同上]           先用 fzf 挑选差异文件
   vdiff -f [同上]           改为每个文件一个 git diff 面板
   vdiff -m [同上]           「Changes」面板（默认）
@@ -23,7 +27,11 @@ usage() {
 选项：
   -b, --branch              交互选择分支；选两次时做 merge-base 对比
   -t, --tag                 交互选择 tag；选两次时做 merge-base 对比
+  -r, --ref                 交互选择分支、tag 或最近提交（可重复两次）
   -w, --worktree            交互选择 git worktree，并在其中执行 diff
+  --reuse                   使用已打开的窗口（由最先收到请求的窗口处理）
+  --window, --dedicated     强制新开独立评审窗口（覆盖插件设置）
+  --completion SHELL        输出补全脚本（bash、zsh、fish）
   -s, --select              用 fzf 多选差异文件，只为选中的文件打开 diff
   -m, --multi               打开「Changes」变更文件树（默认）
   -p, --patch               只生成 .diff 文件，不打开 diff 编辑器
@@ -44,8 +52,11 @@ usage() {
   vdiff -b                          # 选一个分支，和它对比工作区
   vdiff -b -b                       # 选两个分支，做 merge-base 对比
   vdiff -t                          # 选一个 tag，和它对比工作区
+  vdiff -r                          # 选分支/tag/提交，和它对比工作区
   vdiff -w                          # 选另一个 worktree，看那里的改动
   vdiff -w -b                       # 在选中的 worktree 里和某个分支对比
+  vdiff --reuse main                # 在已有窗口里打开
+  vdiff --completion zsh            # 输出 zsh 补全
   vdiff main
   vdiff main feature
   vdiff -s main feature
@@ -132,6 +143,33 @@ pick_tag() {
     normalize_ref "${choice}"
 }
 
+pick_ref() {
+    local list commits choice
+    list="$(git for-each-ref --sort=-committerdate \
+        --format='%(refname)%09%(refname:short)%09%(committerdate:relative)%09%(subject)' \
+        refs/heads refs/remotes refs/tags |
+        awk -F '\t' '$1 !~ /\/HEAD$/')" || return 1
+    commits="$(git log --all --max-count=50 \
+        --format='%H%x09%h %s%x09%cr%x09' 2>/dev/null)" || true
+    if [ -n "${commits}" ]; then
+        if [ -n "${list}" ]; then
+            list="${list}"$'\n'"${commits}"
+        else
+            list="${commits}"
+        fi
+    fi
+    choice="$(fzf_pick 'vdiff 选择 ref> ' "${list}" '2,3,4')" || return $?
+    normalize_ref "${choice}"
+}
+
+pick_revision() {
+    case "$1" in
+        branch) pick_branch ;;
+        tag) pick_tag ;;
+        ref) pick_ref ;;
+    esac
+}
+
 list_worktrees() {
     local current="$1"
     {
@@ -159,6 +197,92 @@ pick_worktree() {
     list="$(list_worktrees "${current}")" || return 1
     choice="$(fzf_pick 'vdiff 选择 worktree> ' "${list}" '2,3')" || return $?
     printf '%s' "${choice}"
+}
+
+print_completion() {
+    case "$1" in
+        bash)
+            cat <<'VDIFF_BASH'
+_vdiff_complete() {
+    local cur prev refs
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+    case "${prev}" in
+        --completion)
+            COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
+            return 0
+            ;;
+        -s|--select|-b|--branch|-t|--tag|-r|--ref|-w|--worktree|-f|--files|-m|--multi|-p|--patch|--reuse|--window|--dedicated)
+            return 0
+            ;;
+        --)
+            COMPREPLY=( $(compgen -f -- "${cur}") )
+            return 0
+            ;;
+    esac
+    if [[ "${cur}" == -* ]]; then
+        COMPREPLY=( $(compgen -W "-b --branch -t --tag -r --ref -w --worktree -s --select -m --multi -f --files -p --patch --reuse --window --dedicated --completion -h --help" -- "${cur}") )
+        return 0
+    fi
+    refs="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
+    COMPREPLY=( $(compgen -W "${refs}" -- "${cur}") )
+}
+complete -F _vdiff_complete vdiff
+VDIFF_BASH
+            ;;
+        zsh)
+            cat <<'VDIFF_ZSH'
+#compdef vdiff
+
+_vdiff_refs() {
+    local -a refs
+    refs=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"})
+    _describe -t refs 'revision' refs
+}
+
+_arguments -s -S \
+    '(-b --branch)'{-b,--branch}'[pick a branch with fzf]' \
+    '(-t --tag)'{-t,--tag}'[pick a tag with fzf]' \
+    '(-r --ref)'{-r,--ref}'[pick a branch, tag, or commit with fzf]' \
+    '(-w --worktree)'{-w,--worktree}'[pick a git worktree with fzf]' \
+    '(-s --select)'{-s,--select}'[pick changed files with fzf]' \
+    '(-m --multi)'{-m,--multi}'[open the multi-file Changes panel]' \
+    '(-f --files)'{-f,--files}'[open one diff editor per file]' \
+    '(-p --patch)'{-p,--patch}'[write a patch file and open it]' \
+    '--reuse[open in the receiving window]' \
+    '--window[open a dedicated review window]' \
+    '--dedicated[open a dedicated review window]' \
+    '--completion[print shell completion]:shell:(bash zsh fish)' \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '1:base:_vdiff_refs' \
+    '2:target:_vdiff_refs' \
+    '*:path:_files'
+VDIFF_ZSH
+            ;;
+        fish)
+            cat <<'VDIFF_FISH'
+complete -c vdiff -s b -l branch -d 'Pick a branch with fzf'
+complete -c vdiff -s t -l tag -d 'Pick a tag with fzf'
+complete -c vdiff -s r -l ref -d 'Pick a branch, tag, or commit with fzf'
+complete -c vdiff -s w -l worktree -d 'Pick a git worktree with fzf'
+complete -c vdiff -s s -l select -d 'Pick changed files with fzf'
+complete -c vdiff -s m -l multi -d 'Open the multi-file Changes panel'
+complete -c vdiff -s f -l files -d 'Open one diff editor per file'
+complete -c vdiff -s p -l patch -d 'Write a patch file and open it'
+complete -c vdiff -l reuse -d 'Open in the receiving window'
+complete -c vdiff -l window -d 'Open a dedicated review window'
+complete -c vdiff -l dedicated -d 'Open a dedicated review window'
+complete -c vdiff -l completion -x -a 'bash zsh fish' -d 'Print shell completion'
+complete -c vdiff -s h -l help -d 'Show help'
+complete -c vdiff -f -a "(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
+VDIFF_FISH
+            ;;
+        *)
+            printf 'vdiff: 未知 shell：%s（可用 bash、zsh、fish）\n' "$1" >&2
+            return 2
+            ;;
+    esac
 }
 
 ensure_ipc() {
@@ -318,7 +442,7 @@ build_request() {
     mkdir -p "${queue_dir}" || return 1
     request_file="${queue_dir}/req-$(date +%s)-$$.req"
     {
-        printf '%s\0' "VDIFF1" "${panel}" "${repo_root}" "${title}" "${empty_tree}" "${count}"
+        printf '%s\0' "VDIFF2" "${panel}" "${repo_root}" "${title}" "${empty_tree}" "${count}" "${open_mode}"
         cat "${records_file}"
     } >"${request_file}.tmp" || return 1
     mv "${request_file}.tmp" "${request_file}" || return 1
@@ -400,6 +524,8 @@ rev_count=0
 pick_kinds=()
 want_worktree=0
 worktree_label=""
+open_mode=""
+completion_shell=""
 
 while [ "$#" -gt 0 ]; do
     case "${1}" in
@@ -409,8 +535,28 @@ while [ "$#" -gt 0 ]; do
         -t | --tag)
             pick_kinds+=("tag")
             ;;
+        -r | --ref)
+            pick_kinds+=("ref")
+            ;;
         -w | --worktree)
             want_worktree=1
+            ;;
+        --reuse)
+            open_mode="reuse"
+            ;;
+        --window | --dedicated)
+            open_mode="dedicated"
+            ;;
+        --completion)
+            if [ "$#" -lt 2 ]; then
+                printf 'vdiff: --completion 需要 bash、zsh 或 fish\n' >&2
+                exit 2
+            fi
+            completion_shell="$2"
+            shift
+            ;;
+        --completion=*)
+            completion_shell="${1#*=}"
             ;;
         -f | --files)
             mode="files"
@@ -452,6 +598,11 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+if [ -n "${completion_shell}" ]; then
+    print_completion "${completion_shell}" || exit $?
+    exit 0
+fi
+
 if [ "${#pick_kinds[@]}" -gt 0 ] && [ "${rev_count}" -gt 0 ]; then
     printf 'vdiff: 不要同时使用 -b/-t 和 revision 参数\n' >&2
     exit 2
@@ -476,19 +627,11 @@ cd "${current_root}"
 if [ "${#pick_kinds[@]}" -gt 0 ]; then
     picked_refs=()
     for kind in "${pick_kinds[@]}"; do
-        if [ "${kind}" = "branch" ]; then
-            picked_ref="$(pick_branch)" || {
-                status=$?
-                [ "${status}" -eq 1 ] && exit 0
-                exit "${status}"
-            }
-        else
-            picked_ref="$(pick_tag)" || {
-                status=$?
-                [ "${status}" -eq 1 ] && exit 0
-                exit "${status}"
-            }
-        fi
+        picked_ref="$(pick_revision "${kind}")" || {
+            status=$?
+            [ "${status}" -eq 1 ] && exit 0
+            exit "${status}"
+        }
         picked_refs+=("${picked_ref}")
     done
     case "${#picked_refs[@]}" in

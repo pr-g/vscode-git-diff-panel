@@ -5,7 +5,11 @@
 - Rename the extension to **Git Diff Panel (vdiff)**.
 - Add Marketplace and Open VSX–ready packaging metadata, icon, license, and
   release workflows.
-- Add branch, tag, and worktree pickers to the companion `vdiff` CLI.
+- Bundle the `vdiff` CLI in the VSIX and install it with bash/zsh/fish
+  completions on activation.
+- Add branch, tag, commit, and worktree pickers to the companion CLI.
+- Add the `vdiff.openMode` setting (`dedicated` or `reuse`) and the
+  `--window` / `--reuse` CLI overrides.
 - Keep the Explorer change tree, compact single-child folders, cross-file
   next/previous navigation, and single-column inline diffs.
 

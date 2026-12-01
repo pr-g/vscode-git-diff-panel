@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,6 +12,27 @@ const QUEUE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'req
 const LOG_FILE = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'extension.log');
 const EMPTY_REF = '-';
 const MAX_REQUEST_AGE_MS = 5 * 60 * 1000;
+const CLI_DIR = path.join(os.homedir(), '.local', 'bin');
+const CLI_PATH = path.join(CLI_DIR, 'vdiff');
+const COMPLETION_PATHS = {
+    bash: path.join(
+        os.homedir(),
+        '.local',
+        'share',
+        'bash-completion',
+        'completions',
+        'vdiff'
+    ),
+    zsh: path.join(
+        os.homedir(),
+        '.local',
+        'share',
+        'zsh',
+        'site-functions',
+        '_vdiff'
+    ),
+    fish: path.join(os.homedir(), '.config', 'fish', 'completions', 'vdiff.fish'),
+};
 
 let channel;
 let watcher;
@@ -30,9 +52,163 @@ function log(message) {
     channel.appendLine(message);
 }
 
+function safeLstat(target) {
+    try {
+        return fs.lstatSync(target);
+    } catch {
+        return undefined;
+    }
+}
+
+function linkTarget(target) {
+    const stats = safeLstat(target);
+    if (!stats || !stats.isSymbolicLink()) {
+        return undefined;
+    }
+    try {
+        return path.resolve(path.dirname(target), fs.readlinkSync(target));
+    } catch {
+        return undefined;
+    }
+}
+
+function isOurCli(target, source) {
+    const stats = safeLstat(target);
+    if (!stats) {
+        return false;
+    }
+    if (stats.isSymbolicLink()) {
+        const resolved = linkTarget(target);
+        if (!resolved) {
+            return false;
+        }
+        if (path.resolve(resolved) === path.resolve(source)) {
+            return true;
+        }
+        return /git-diff-panel[^/\\]*[/\\]bin[/\\]vdiff$/.test(resolved);
+    }
+    if (stats.isFile()) {
+        try {
+            const head = fs.readFileSync(target, 'utf8').slice(0, 300);
+            return head.includes('Git Diff Panel') && head.includes('vdiff');
+        } catch {
+            return false;
+        }
+    }
+    return false;
+}
+
+function ensureExecutable(file) {
+    try {
+        fs.chmodSync(file, 0o755);
+    } catch {}
+}
+
+function writeCompletion(source, shell) {
+    if (process.platform === 'win32') {
+        return false;
+    }
+    const target = COMPLETION_PATHS[shell];
+    if (!target) {
+        return false;
+    }
+    const existing = safeLstat(target);
+    if (existing && existing.isFile()) {
+        try {
+            const head = fs.readFileSync(target, 'utf8').slice(0, 300);
+            const ours =
+                head.includes('_vdiff_complete') ||
+                head.includes('#compdef vdiff') ||
+                head.includes('complete -c vdiff');
+            if (!ours) {
+                return false;
+            }
+        } catch {
+            return false;
+        }
+    }
+    try {
+        const content = execFileSync('bash', [source, '--completion', shell], {
+            encoding: 'utf8',
+            timeout: 5000,
+        });
+        fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+        fs.writeFileSync(target, content, { mode: 0o644 });
+        return true;
+    } catch (error) {
+        fileLog(`安装 ${shell} 补全失败：${error}`);
+        return false;
+    }
+}
+
+function installCli(context, force) {
+    const setting = vscode.workspace.getConfiguration('vdiff').get('installCli', 'auto');
+    if (!force && setting === 'off') {
+        return { skipped: true };
+    }
+    if (!force && vscode.workspace.isTrusted === false) {
+        fileLog('工作区未受信任，跳过 CLI 自动安装；可执行 vdiff: 安装/更新命令行工具');
+        return { skipped: true };
+    }
+    if (!context || typeof context.asAbsolutePath !== 'function') {
+        return { skipped: true };
+    }
+    const source = context.asAbsolutePath(path.join('bin', 'vdiff'));
+    if (!fs.existsSync(source)) {
+        fileLog(`CLI 不存在：${source}`);
+        return { skipped: true, target: CLI_PATH, completions: 0 };
+    }
+
+    let installed = false;
+    let kept = false;
+    try {
+        fs.mkdirSync(CLI_DIR, { recursive: true, mode: 0o755 });
+        if (!safeLstat(CLI_PATH)) {
+            if (process.platform === 'win32') {
+                fs.copyFileSync(source, CLI_PATH);
+            } else {
+                fs.symlinkSync(source, CLI_PATH);
+            }
+            ensureExecutable(CLI_PATH);
+            installed = true;
+        } else if (isOurCli(CLI_PATH, source)) {
+            const current = linkTarget(CLI_PATH);
+            if (current && path.resolve(current) === path.resolve(source)) {
+                ensureExecutable(source);
+            } else if (current) {
+                fs.unlinkSync(CLI_PATH);
+                fs.symlinkSync(source, CLI_PATH);
+                installed = true;
+            } else {
+                fs.copyFileSync(source, CLI_PATH);
+                installed = true;
+            }
+            ensureExecutable(CLI_PATH);
+        } else {
+            kept = true;
+            fileLog(`保留已有命令：${CLI_PATH}`);
+        }
+    } catch (error) {
+        fileLog(`安装 vdiff CLI 失败：${error}`);
+    }
+
+    let completions = 0;
+    for (const shell of Object.keys(COMPLETION_PATHS)) {
+        if (writeCompletion(source, shell)) {
+            completions += 1;
+        }
+    }
+    fileLog(
+        `cli installed=${installed} kept=${kept} completions=${completions} ` +
+            `target=${CLI_PATH}`
+    );
+    return { installed, kept, completions, target: CLI_PATH };
+}
+
 function parseRequest(buffer) {
     const parts = buffer.toString('utf8').split('\0');
-    if (parts[0] !== 'VDIFF1') {
+    const version = parts[0];
+    if (version !== 'VDIFF1' && version !== 'VDIFF2') {
         return null;
     }
     const panel = parts[1] === 'changes' ? 'changes' : 'diff';
@@ -44,7 +220,7 @@ function parseRequest(buffer) {
         return null;
     }
     const files = [];
-    let index = 6;
+    let index = version === 'VDIFF2' ? 7 : 6;
     for (let i = 0; i < count; i += 1) {
         files.push({
             leftRef: parts[index++],
@@ -54,7 +230,18 @@ function parseRequest(buffer) {
             title: parts[index++],
         });
     }
-    return { panel, repository, title: title || 'Git diff', emptyTree, files };
+    const openMode =
+        version === 'VDIFF2' && (parts[6] === 'reuse' || parts[6] === 'dedicated')
+            ? parts[6]
+            : '';
+    return {
+        panel,
+        repository,
+        title: title || 'Git diff',
+        emptyTree,
+        openMode,
+        files,
+    };
 }
 
 async function getGitApi() {
@@ -275,6 +462,17 @@ async function openRequest(request) {
     }
 }
 
+function showRequest(request) {
+    if (treeProvider) {
+        treeProvider.setRequest(request);
+    }
+    vscode.commands.executeCommand('setContext', 'vdiff.hasChanges', true);
+    openRequest(request).catch((error) => {
+        log(`打开失败：${error && error.stack ? error.stack : error}`);
+        vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
+    });
+}
+
 function readQueue() {
     try {
         return fs.readdirSync(QUEUE_DIR);
@@ -343,26 +541,35 @@ function processRequest(name) {
     const workspaceFile = vscode.workspace.workspaceFile;
     const isReviewWindow =
         !!workspaceFile && isInside(workspaceFile.fsPath, WORKSPACE_DIR);
+    const configuredMode = vscode.workspace
+        .getConfiguration('vdiff')
+        .get('openMode', 'dedicated');
+    const openMode =
+        request.openMode || (configuredMode === 'reuse' ? 'reuse' : 'dedicated');
     fileLog(
         `request ${name} panel=${request.panel} repo=${request.repository} ` +
             `workspace=${workspaceFile ? workspaceFile.fsPath : '-'} ` +
-            `reviewWindow=${isReviewWindow}`
+            `reviewWindow=${isReviewWindow} openMode=${openMode}`
     );
     if (isReviewWindow) {
         try {
             fs.unlinkSync(file);
         } catch {}
-        if (treeProvider) {
-            treeProvider.setRequest(request);
-        }
-        vscode.commands.executeCommand('setContext', 'vdiff.hasChanges', true);
-        openRequest(request).catch((error) => {
-            log(`打开失败：${error && error.stack ? error.stack : error}`);
-            vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
-        });
+        showRequest(request);
         return;
     }
     if (name.endsWith('.delegated')) {
+        return;
+    }
+    if (openMode === 'reuse') {
+        // 先删除再处理：多个窗口同时收到请求时只有一个能成功认领。
+        try {
+            fs.unlinkSync(file);
+        } catch {
+            return;
+        }
+        fileLog(`reuse in current window: ${file}`);
+        showRequest(request);
         return;
     }
     // 原子认领请求，避免多个窗口重复开窗。
@@ -394,11 +601,26 @@ function activate(context) {
             `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
             `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
     );
+    try {
+        installCli(context);
+    } catch (error) {
+        fileLog(`CLI 自动安装失败：${error}`);
+    }
     treeProvider = new ChangesTreeProvider();
     context.subscriptions.push(
         vscode.window.createTreeView('vdiff.changes', {
             treeDataProvider: treeProvider,
             showCollapseAll: true,
+        })
+    );
+    context.subscriptions.push(
+        vscode.commands.registerCommand('vdiff.installCli', async () => {
+            const result = installCli(context, true);
+            const target = result && result.target ? result.target : CLI_PATH;
+            const kept = result && result.kept ? '（保留已有命令）' : '';
+            vscode.window.showInformationMessage(
+                `vdiff CLI ${target}${kept}；补全文件 ${result ? result.completions : 0} 个`
+            );
         })
     );
     context.subscriptions.push(
@@ -438,10 +660,13 @@ function activate(context) {
             const folders = (vscode.workspace.workspaceFolders || [])
                 .map((folder) => folder.uri.fsPath)
                 .join(', ');
+            const openMode = vscode.workspace
+                .getConfiguration('vdiff')
+                .get('openMode', 'dedicated');
             vscode.window.showInformationMessage(
                 `Git Diff Panel (vdiff) ${EXTENSION_VERSION} 已加载；` +
                     `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'}；` +
-                    `folders=${folders || '-'}`
+                    `folders=${folders || '-'}；openMode=${openMode}；cli=${CLI_PATH}`
             );
         })
     );

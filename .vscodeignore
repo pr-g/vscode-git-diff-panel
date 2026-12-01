@@ -2,7 +2,6 @@
 .github/**
 docs/**
 test/**
-bin/**
 node_modules/**
 *.vsix
 .gitignore

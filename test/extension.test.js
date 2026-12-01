@@ -9,8 +9,10 @@ const Module = require('node:module');
 
 const calls = [];
 const errors = [];
+const messages = [];
 const registered = {};
 let capturedProvider;
+let configuration = {};
 
 class TreeItem {
     constructor(label, collapsibleState) {
@@ -51,11 +53,15 @@ const vscode = {
     workspace: {
         workspaceFile: undefined,
         workspaceFolders: undefined,
-        getConfiguration: () => ({ get: () => undefined }),
+        getConfiguration: () => ({
+            get: (key, fallback) =>
+                key in configuration ? configuration[key] : fallback,
+        }),
     },
     window: {
         createOutputChannel: () => ({ appendLine() {} }),
         showErrorMessage: (message) => errors.push(message),
+        showInformationMessage: (message) => messages.push(message),
         createTreeView: (id, options) => {
             capturedProvider = options.treeDataProvider;
             return { dispose() {} };
@@ -111,8 +117,18 @@ Module._load = function load(request, parent, isMain) {
     return originalLoad.call(this, request, parent, isMain);
 };
 
-function manifest({ panel = 'changes', repo, title = 'a...b', files }) {
-    const fields = ['VDIFF1', panel, repo, title, 'empty-tree-sha', String(files.length)];
+function manifest({
+    panel = 'changes',
+    repo,
+    title = 'a...b',
+    files,
+    openMode = '',
+    version = 'VDIFF2',
+}) {
+    const fields = [version, panel, repo, title, 'empty-tree-sha', String(files.length)];
+    if (version === 'VDIFF2') {
+        fields.push(openMode);
+    }
     for (const file of files) {
         fields.push(
             file.leftRef,
@@ -125,21 +141,24 @@ function manifest({ panel = 'changes', repo, title = 'a...b', files }) {
     return Buffer.from(fields.join('\0') + '\0', 'utf8');
 }
 
-function setup(home, workspaceFile, folders) {
+function setup(home, workspaceFile, folders, config = {}) {
     process.env.HOME = home;
     fs.mkdirSync(path.join(home, '.cache', 'configfiles', 'vdiff', 'requests'), {
         recursive: true,
     });
     vscode.workspace.workspaceFile = workspaceFile;
     vscode.workspace.workspaceFolders = folders;
+    configuration = config;
     calls.length = 0;
     errors.length = 0;
+    messages.length = 0;
     delete require.cache[require.resolve('../extension.js')];
     return require('../extension.js');
 }
 
-function activate(extension) {
-    extension.activate({ subscriptions: [] });
+function activate(extension, context = { subscriptions: [] }) {
+    extension.activate(context);
+    return context;
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -302,5 +321,130 @@ test('per-file panel opens vscode.diff with git uris', async () => {
     assert.equal(opened.args[0].ref, 'base');
     assert.equal(opened.args[1].ref, 'feat');
     assert.equal(opened.args[2], 'a (base) ↔ a (feat)');
+    assert.deepEqual(errors, []);
+});
+
+test('reuse setting opens the diff in the receiving window', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const extension = setup(home, undefined, [folder('/work')], {
+        openMode: 'reuse',
+    });
+    const requestFile = path.join(
+        home,
+        '.cache',
+        'configfiles',
+        'vdiff',
+        'requests',
+        'req-reuse.req'
+    );
+    fs.writeFileSync(
+        requestFile,
+        manifest({
+            repo: '/repo',
+            files: [
+                {
+                    leftRef: 'base',
+                    rightRef: 'feat',
+                    leftPath: 'a.txt',
+                    rightPath: 'a.txt',
+                    title: 'a',
+                },
+            ],
+        })
+    );
+
+    activate(extension);
+    await delay(50);
+
+    const opened = calls.find(
+        (call) => call.command === '_workbench.openMultiDiffEditor'
+    );
+    assert.ok(opened, JSON.stringify(calls));
+    assert.equal(
+        calls.some((call) => call.command === 'vscode.openFolder'),
+        false
+    );
+    assert.equal(fs.existsSync(requestFile), false);
+    assert.equal(capturedProvider.getChildren().length, 1);
+    assert.deepEqual(errors, []);
+});
+
+test('request open mode overrides the dedicated setting', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const extension = setup(home, undefined, [folder('/work')], {
+        openMode: 'dedicated',
+    });
+    const requestFile = path.join(
+        home,
+        '.cache',
+        'configfiles',
+        'vdiff',
+        'requests',
+        'req-reuse-2.req'
+    );
+    fs.writeFileSync(
+        requestFile,
+        manifest({
+            repo: '/repo',
+            openMode: 'reuse',
+            files: [
+                {
+                    leftRef: 'base',
+                    rightRef: 'feat',
+                    leftPath: 'a.txt',
+                    rightPath: 'a.txt',
+                    title: 'a',
+                },
+            ],
+        })
+    );
+
+    activate(extension);
+    await delay(50);
+
+    assert.ok(
+        calls.find((call) => call.command === '_workbench.openMultiDiffEditor'),
+        JSON.stringify(calls)
+    );
+    assert.equal(
+        calls.some((call) => call.command === 'vscode.openFolder'),
+        false
+    );
+    assert.deepEqual(errors, []);
+});
+
+test('activation installs the bundled CLI and shell completion', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-ext-'));
+    fs.mkdirSync(path.join(extensionDir, 'bin'), { recursive: true });
+    const source = path.join(extensionDir, 'bin', 'vdiff');
+    fs.copyFileSync(
+        path.join(__dirname, '..', 'bin', 'vdiff'),
+        source
+    );
+    fs.chmodSync(source, 0o755);
+
+    const extension = setup(home, undefined, [folder('/work')], {
+        installCli: 'auto',
+    });
+    activate(extension, {
+        subscriptions: [],
+        asAbsolutePath: (relative) => path.join(extensionDir, relative),
+    });
+    await delay(300);
+
+    const target = path.join(home, '.local', 'bin', 'vdiff');
+    assert.ok(fs.lstatSync(target).isSymbolicLink(), target);
+    assert.equal(fs.realpathSync(target), fs.realpathSync(source));
+    const completion = path.join(
+        home,
+        '.local',
+        'share',
+        'bash-completion',
+        'completions',
+        'vdiff'
+    );
+    assert.ok(fs.existsSync(completion), completion);
+    assert.match(fs.readFileSync(completion, 'utf8'), /_vdiff_complete/);
     assert.deepEqual(errors, []);
 });

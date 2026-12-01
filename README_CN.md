@@ -37,7 +37,9 @@
 - VS Code 1.80 或更新版本。
 - 内置 Git 扩展。
 - Remote-SSH 可选；使用时插件需要安装在远端扩展宿主。
-- `fzf` 可选，仅 `-b`、`-t`、`-s`、`-w` 需要。
+- 配套 `vdiff` 是 bash 脚本：本机使用需要 Linux、macOS 或 WSL；插件本身也能在
+  Windows 运行，但原生 PowerShell 里没有 bash CLI。
+- `fzf` 可选，仅 `-b`、`-t`、`-r`、`-s`、`-w` 需要。
 
 ## 安装
 
@@ -72,13 +74,23 @@ npm run package
 
 ## 配套 CLI
 
-扩展只消费请求队列，不猜你想看哪个 diff。安装本仓库的配套 CLI：
+VSIX 里已包含 `bin/vdiff`。插件激活时会自动安装：
+
+- `~/.local/bin/vdiff`（指向插件内置脚本的软链）
+- bash 补全：`~/.local/share/bash-completion/completions/vdiff`
+- zsh 补全：`~/.local/share/zsh/site-functions/_vdiff`
+- fish 补全：`~/.config/fish/completions/vdiff.fish`
+
+确保 `~/.local/bin` 在 `PATH` 中，然后在任意 Git 仓库里直接运行 `vdiff`。
+如果因为工作区未受信任、或 `vdiff.installCli` 设为 `off` 而没有自动安装，
+执行命令 `vdiff: 安装/更新命令行工具`，或手动安装：
 
 ```bash
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
 ```
 
-确保 `~/.local/bin` 在 `PATH` 中，然后在任意 Git 仓库里：
+插件和 CLI 必须在同一台机器：Remote-SSH 场景在远端终端运行 `vdiff`，本地
+工作区则在本机运行。
 
 ```bash
 vdiff                          # 工作区改动
@@ -88,8 +100,11 @@ vdiff main..feature            # 直接使用 revision range
 vdiff -b                       # fzf 选一个分支
 vdiff -b -b                    # 选 base 和 target 两个分支
 vdiff -t                       # fzf 选一个 tag
+vdiff -r                       # fzf 选分支、tag 或最近提交
 vdiff -w                       # fzf 选一个 worktree
 vdiff -w -b                    # 先选 worktree，再选分支
+vdiff --reuse main             # 在已有窗口里打开
+vdiff --window main            # 强制新开独立窗口
 vdiff -s main feature          # 先选差异文件再打开
 vdiff -f main feature          # 每个文件一个原生 diff 面板
 vdiff -p main feature          # 生成 .diff 文件并用文本视图打开
@@ -107,19 +122,57 @@ vdiff -b -b       # 第一次选 base，第二次选 target
 vdiff -t -t       # tag 同理
 ```
 
+`-r` 把本地分支、远程分支、tag 和最近 50 个提交放进同一个选择器。
+
 `-w` 列出 `git worktree list` 中的 worktree（包括当前 worktree 和 detached
 worktree）。后续 diff 全部在选中的 worktree 内执行，请求中的仓库路径也会指向
 那个 worktree。
 
+## 打开方式
+
+`vdiff.openMode` 控制请求在哪里打开：
+
+- `dedicated`（默认）：新开独立评审窗口，只加载变更文件。
+- `reuse`：由收到请求的已有窗口直接处理，不新开窗口。
+
+每次调用可以用参数覆盖设置：
+
+```bash
+vdiff --reuse main feature
+vdiff --window main feature
+```
+
+`reuse` 模式下所有 VS Code 窗口都会监听队列，先原子认领请求的窗口处理。通常
+就是执行命令所在窗口的终端；同一台机器开很多窗口时，`dedicated` 更可控。
+
+## Shell 补全
+
+CLI 可以直接输出补全脚本：
+
+```bash
+vdiff --completion bash
+vdiff --completion zsh
+vdiff --completion fish
+```
+
+插件会尽量自动安装。zsh 需要把用户 site-functions 目录加入 `fpath`：
+
+```zsh
+fpath=(~/.local/share/zsh/site-functions $fpath)
+autoload -Uz compinit && compinit
+```
+
 ## 打开效果
 
-普通请求的流程：
+`dedicated` 请求的流程：
 
 1. 原子认领 `~/.cache/configfiles/vdiff/requests/` 下的请求文件。
 2. 生成 `~/.cache/configfiles/vdiff/workspaces/` 下的专用 workspace，只挂空
    目录，并设置单列 diff。
 3. 在新窗口打开该 workspace。
 4. 在评审窗口中打开原生多文件 diff，并填充 `vdiff Changes` 视图。
+
+`reuse` 请求会跳过第 2–3 步，由收到请求的窗口直接打开 diff。
 
 `-f` 改为每个文件一个 `vscode.diff` 编辑器；`-p` 不经过插件，直接把 `.diff`
 文件当文本打开。
@@ -132,14 +185,15 @@ worktree）。后续 diff 全部在选中的 worktree 内执行，请求中的�
 
 ## 工作原理
 
-CLI 写入 NUL 分隔的请求：
+CLI 写入 NUL 分隔的 `VDIFF2` 请求：
 
 ```text
-VDIFF1 <panel> <repo> <title> <emptyTree> <count>
+VDIFF2 <panel> <repo> <title> <emptyTree> <count> <openMode>
 每个文件：<leftRef> <rightRef> <leftPath> <rightPath> <title>
 ```
 
 - `panel` 为 `changes` 或 `diff`。
+- `openMode` 为 `reuse`、`dedicated` 或空（跟随 `vdiff.openMode` 设置）。
 - `~` 表示 index；空 ref 表示工作区真实文件；`-` 表示新增/删除时的空树一侧。
 
 插件使用内置 Git 扩展的 `toGitUri`，并调用 Git 扩展同款内部命令
@@ -157,7 +211,11 @@ VDIFF1 <panel> <repo> <title> <emptyTree> <count>
   会抢请求。
 - **Remote-SSH**：在远端执行 `./install.sh`，并从 Remote-SSH 集成终端运行
   `vdiff`。
-- **没有 fzf**：`-b`、`-t`、`-s`、`-w` 需要；直接写 revision 不需要。
+- **没有 fzf**：`-b`、`-t`、`-r`、`-s`、`-w` 需要；直接写 revision 不需要。
+- **`vdiff: command not found`**：确认 `~/.local/bin` 在 `PATH`，或执行
+  `vdiff: 安装/更新命令行工具`。
+- **本地工作区没反应**：CLI 写入的是它所在机器的 home，插件读取的是扩展宿主
+  的 home；两边要在同一侧（本机或远端）。
 
 ## 开发
 
