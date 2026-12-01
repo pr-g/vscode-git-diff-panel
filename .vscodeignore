@@ -1,0 +1,11 @@
+.vscode/**
+.github/**
+docs/**
+test/**
+bin/**
+node_modules/**
+*.vsix
+.gitignore
+install.sh
+package-lock.json
+README_CN.md

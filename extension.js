@@ -439,7 +439,7 @@ function activate(context) {
                 .map((folder) => folder.uri.fsPath)
                 .join(', ');
             vscode.window.showInformationMessage(
-                `vdiff-panel ${EXTENSION_VERSION} 已加载；` +
+                `Git Diff Panel (vdiff) ${EXTENSION_VERSION} 已加载；` +
                     `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'}；` +
                     `folders=${folders || '-'}`
             );

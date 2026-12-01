@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish Marketplace release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Read extension version
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "vsix=git-diff-panel-$version.vsix" >> "$GITHUB_OUTPUT"
+
+      - name: Package VSIX
+        run: npx vsce package --out "${{ steps.version.outputs.vsix }}"
+
+      - name: Publish to VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx vsce publish --packagePath "${{ steps.version.outputs.vsix }}" -p "$VSCE_PAT"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          vsix="${{ steps.version.outputs.vsix }}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$vsix" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$vsix" \
+              --verify-tag \
+              --generate-notes \
+              --title "Git Diff Panel $tag" \
+              --repo "$GITHUB_REPOSITORY"
+          fi

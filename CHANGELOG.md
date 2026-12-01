@@ -1,0 +1,40 @@
+# Changelog
+
+## 0.7.0
+
+- Rename the extension to **Git Diff Panel (vdiff)**.
+- Add Marketplace and Open VSX–ready packaging metadata, icon, license, and
+  release workflows.
+- Add branch, tag, and worktree pickers to the companion `vdiff` CLI.
+- Keep the Explorer change tree, compact single-child folders, cross-file
+  next/previous navigation, and single-column inline diffs.
+
+## 0.6.3
+
+- Compact single-child directory chains in the change tree.
+
+## 0.6.2
+
+- Reveal the selected file in the multi-file diff editor so next/previous keeps
+  working across files.
+
+## 0.6.1
+
+- Keep the `vdiff Changes` view visible in the Explorer.
+
+## 0.6.0
+
+- Add the Explorer change tree for the active diff request.
+
+## 0.5.0
+
+- Open diffs through the internal multi-file diff editor used by the Git
+  extension.
+
+## 0.4.0
+
+- Open a dedicated review window with a single-column diff layout.
+
+## 0.1.0
+
+- Initial terminal-to-VS Code diff bridge.

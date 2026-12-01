@@ -24,35 +24,40 @@ case "${1:-}" in
     "")
         ;;
     *)
-        printf 'install-vdiff-extension: 未知参数：%s\n' "${1}" >&2
+        printf 'install-git-diff-panel: 未知参数：%s\n' "${1}" >&2
         usage >&2
         exit 2
         ;;
 esac
 
 if [ ! -f "${source_dir}/package.json" ]; then
-    printf 'install-vdiff-extension: 缺少插件源码：%s\n' "${source_dir}" >&2
+    printf 'install-git-diff-panel: 缺少插件源码：%s\n' "${source_dir}" >&2
     exit 1
 fi
 
 if ! command -v npx >/dev/null 2>&1; then
-    printf 'install-vdiff-extension: 需要 npx（Node.js）来打包 VSIX\n' >&2
+    printf 'install-git-diff-panel: 需要 npx（Node.js）来打包 VSIX\n' >&2
     exit 127
 fi
 
-version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "${source_dir}/package.json" | head -n 1)"
-if [ -z "${version}" ]; then
-    printf 'install-vdiff-extension: 无法读取 package.json 版本\n' >&2
+manifest="${source_dir}/package.json"
+extension_name="$(node -e 'process.stdout.write(require(process.argv[1]).name)' "${manifest}")"
+extension_publisher="$(node -e 'process.stdout.write(require(process.argv[1]).publisher)' "${manifest}")"
+version="$(node -e 'process.stdout.write(require(process.argv[1]).version)' "${manifest}")"
+if [ -z "${extension_name}" ] || [ -z "${extension_publisher}" ] || [ -z "${version}" ]; then
+    printf 'install-git-diff-panel: 无法读取 package.json 的 name/publisher/version\n' >&2
     exit 1
 fi
+extension_id="${extension_publisher}.${extension_name}"
+legacy_id="local.vdiff-panel"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
-vsix="${tmp}/vdiff-panel-${version}.vsix"
+vsix="${tmp}/${extension_name}-${version}.vsix"
 
 if ! (cd "${source_dir}" && npx --yes @vscode/vsce package \
-    --allow-missing-repository --out "${vsix}" >/dev/null); then
-    printf 'install-vdiff-extension: VSIX 打包失败\n' >&2
+    --out "${vsix}" >/dev/null); then
+    printf 'install-git-diff-panel: VSIX 打包失败\n' >&2
     exit 1
 fi
 
@@ -76,6 +81,10 @@ if [ -n "${server}" ] && [ -x "${server}" ]; then
         "${server}" --extensions-dir "${HOME}/.vscode-server/extensions" \
             --install-extension "${vsix}"
     fi
+    if [ "${legacy_id}" != "${extension_id}" ]; then
+        "${server}" --extensions-dir "${HOME}/.vscode-server/extensions" \
+            --uninstall-extension "${legacy_id}" >/dev/null 2>&1 || true
+    fi
     installed=1
 fi
 
@@ -83,12 +92,12 @@ fi
 profiles_dir="${HOME}/.vscode-server/data/User/profiles"
 if [ -f "${HOME}/.vscode-server/extensions/extensions.json" ] &&
     [ -d "${profiles_dir}" ] && command -v node >/dev/null 2>&1; then
-    node - "${HOME}/.vscode-server/extensions/extensions.json" "${profiles_dir}" <<'NODE'
+    node - "${HOME}/.vscode-server/extensions/extensions.json" "${profiles_dir}" "${extension_id}" "${legacy_id}" <<'NODE'
 const fs = require('fs');
 const path = require('path');
-const [registry, profilesDir] = process.argv.slice(2);
+const [registry, profilesDir, extensionId, legacyId] = process.argv.slice(2);
 const entry = (JSON.parse(fs.readFileSync(registry, 'utf8')) || []).find(
-    (item) => item.identifier && item.identifier.id === 'local.vdiff-panel'
+    (item) => item.identifier && item.identifier.id === extensionId
 );
 if (entry) {
     for (const name of fs.readdirSync(profilesDir)) {
@@ -98,7 +107,10 @@ if (entry) {
             data = JSON.parse(fs.readFileSync(file, 'utf8'));
         } catch {}
         data = data.filter(
-            (item) => !(item.identifier && item.identifier.id === 'local.vdiff-panel')
+            (item) =>
+                item.identifier &&
+                item.identifier.id !== extensionId &&
+                item.identifier.id !== legacyId
         );
         data.push(entry);
         fs.writeFileSync(file, `${JSON.stringify(data, null, '\t')}\n`);
@@ -113,11 +125,14 @@ if command -v code >/dev/null 2>&1 && [ -d "${HOME}/.vscode/extensions" ]; then
     else
         code --install-extension "${vsix}"
     fi
+    if [ "${legacy_id}" != "${extension_id}" ]; then
+        code --uninstall-extension "${legacy_id}" >/dev/null 2>&1 || true
+    fi
     installed=1
 fi
 
 if [ "${installed}" = "0" ]; then
-    printf 'install-vdiff-extension: 未找到可安装的 VS Code 服务端或本机 code 命令\n' >&2
+    printf 'install-git-diff-panel: 未找到可安装的 VS Code 服务端或本机 code 命令\n' >&2
     exit 1
 fi
 

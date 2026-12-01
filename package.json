@@ -1,9 +1,9 @@
 {
-  "name": "vdiff-panel",
-  "displayName": "vdiff panel",
-  "description": "Open Git diffs from the terminal in VS Code's Changes editor",
-  "publisher": "local",
-  "version": "0.6.3",
+  "name": "git-diff-panel",
+  "displayName": "Git Diff Panel (vdiff)",
+  "description": "Open terminal-driven Git diffs in VS Code's native multi-file Changes editor, with a compact change tree and single-column inline diffs.",
+  "publisher": "pr-g",
+  "version": "0.7.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -41,6 +41,33 @@
       }
     ]
   },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "diff",
+    "changes",
+    "review",
+    "terminal",
+    "remote-ssh",
+    "worktree",
+    "multi-diff",
+    "vdiff"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pr-g/vscode-git-diff-panel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pr-g/vscode-git-diff-panel/issues"
+  },
+  "homepage": "https://github.com/pr-g/vscode-git-diff-panel#readme",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1f2430",
+    "theme": "dark"
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
@@ -48,7 +75,12 @@
     "virtualWorkspaces": false
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1"
   },
   "license": "MIT"
 }

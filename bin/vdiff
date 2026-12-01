@@ -1,0 +1,638 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Standalone companion CLI for Git Diff Panel (vdiff).
+# The author's ConfigFiles repository is the development home for this script.
+
+# vdiff：把远端 Git diff 开在本机 VS Code 里（Remote-SSH）。
+
+usage() {
+    cat <<'EOF'
+用法：
+  vdiff [revision]          工作区改动 → 「Changes」变更文件树（默认）
+  vdiff base target         base...target（merge-base）对比
+  vdiff base..target        直接使用指定 revision range
+  vdiff -b                  用 fzf 选择分支（可重复两次）
+  vdiff -t                  用 fzf 选择 tag（可重复两次）
+  vdiff -w                  用 fzf 选择 worktree
+  vdiff -s [同上]           先用 fzf 挑选差异文件
+  vdiff -f [同上]           改为每个文件一个 git diff 面板
+  vdiff -m [同上]           「Changes」面板（默认）
+  vdiff -p [同上]           生成 .diff 文件并用文本视图打开
+
+选项：
+  -b, --branch              交互选择分支；选两次时做 merge-base 对比
+  -t, --tag                 交互选择 tag；选两次时做 merge-base 对比
+  -w, --worktree            交互选择 git worktree，并在其中执行 diff
+  -s, --select              用 fzf 多选差异文件，只为选中的文件打开 diff
+  -m, --multi               打开「Changes」变更文件树（默认）
+  -p, --patch               只生成 .diff 文件，不打开 diff 编辑器
+  -f, --files               逐个文件打开 diff 编辑器
+  -h, --help                显示帮助
+
+说明：
+  - 装了 Git Diff Panel（vdiff）插件时，默认在独立窗口里打开「Changes」多文件面板
+    （左侧变更文件树，diff 为单列 inline，来自 Git 扩展虚拟文档）；-f 改成
+    每个文件一个原生 diff 面板。
+    插件没装或没响应时，回退到 code --reuse-window --diff 逐文件打开。
+  - 插件已独立为 vscode-git-diff-panel 仓库：进入后执行 ./install.sh，再重载窗口。
+  - -p 把 git diff 写到 ~/.cache/configfiles/vdiff/ 下的 .diff 文件再打开。
+  - 环境变量 VDIFF_CODE 可以指定 code CLI 路径。
+
+示例：
+  vdiff
+  vdiff -b                          # 选一个分支，和它对比工作区
+  vdiff -b -b                       # 选两个分支，做 merge-base 对比
+  vdiff -t                          # 选一个 tag，和它对比工作区
+  vdiff -w                          # 选另一个 worktree，看那里的改动
+  vdiff -w -b                       # 在选中的 worktree 里和某个分支对比
+  vdiff main
+  vdiff main feature
+  vdiff -s main feature
+  vdiff main..feature -- src/
+EOF
+}
+
+resolve_code() {
+    if [ -n "${VDIFF_CODE:-}" ]; then
+        if [ -x "${VDIFF_CODE}" ]; then
+            printf '%s' "${VDIFF_CODE}"
+            return 0
+        fi
+        printf 'vdiff: VDIFF_CODE 不可执行：%s\n' "${VDIFF_CODE}" >&2
+        return 1
+    fi
+
+    if command -v code >/dev/null 2>&1; then
+        command -v code
+        return 0
+    fi
+
+    local candidate newest=""
+    for candidate in \
+        "${HOME}"/.vscode-server/cli/servers/*/server/bin/remote-cli/code \
+        "${HOME}"/.vscode-server/bin/*/bin/remote-cli/code \
+        "${HOME}"/.vscode-server-insiders/cli/servers/*/server/bin/remote-cli/code \
+        "${HOME}"/.vscode-server-insiders/bin/*/bin/remote-cli/code
+    do
+        [ -x "${candidate}" ] || continue
+        if [ -z "${newest}" ] || [ "${candidate}" -nt "${newest}" ]; then
+            newest="${candidate}"
+        fi
+    done
+    if [ -n "${newest}" ]; then
+        printf '%s' "${newest}"
+        return 0
+    fi
+    return 1
+}
+
+normalize_ref() {
+    local ref="$1"
+    case "${ref}" in
+        refs/heads/*) ref="${ref#refs/heads/}" ;;
+        refs/remotes/*) ref="${ref#refs/remotes/}" ;;
+        refs/tags/*) ref="${ref#refs/tags/}" ;;
+    esac
+    printf '%s' "${ref}"
+}
+
+fzf_pick() {
+    local prompt="$1" list="$2" nth="$3" choice
+    if ! command -v fzf >/dev/null 2>&1; then
+        printf 'vdiff: -b/-t/-w 需要 fzf\n' >&2
+        return 127
+    fi
+    if [ -z "${list}" ]; then
+        printf 'vdiff: 没有可选项\n' >&2
+        return 1
+    fi
+    choice="$(printf '%s\n' "${list}" | fzf \
+        --height=60% --prompt="${prompt}" \
+        --delimiter=$'\t' --with-nth="${nth}")" || return 1
+    [ -n "${choice}" ] || return 1
+    printf '%s' "${choice%%$'\t'*}"
+}
+
+pick_branch() {
+    local list choice
+    list="$(git --no-pager branch --sort=-committerdate --all \
+        --format='%(refname)%09%(HEAD) %(refname:short)%09%(committerdate:relative)%09%(subject)' |
+        awk -F '\t' '$1 !~ /\/HEAD$/')" || return 1
+    choice="$(fzf_pick 'vdiff 选择分支> ' "${list}" '2,3,4')" || return $?
+    normalize_ref "${choice}"
+}
+
+pick_tag() {
+    local list choice
+    list="$(git for-each-ref --sort=-creatordate \
+        --format='%(refname)%09%(refname:short)%09%(creatordate:relative)%09%(subject)' \
+        refs/tags)" || return 1
+    choice="$(fzf_pick 'vdiff 选择 tag> ' "${list}" '2,3,4')" || return $?
+    normalize_ref "${choice}"
+}
+
+list_worktrees() {
+    local current="$1"
+    {
+        git worktree list --porcelain
+        printf '\n'
+    } | awk -v current="${current}" '
+        /^worktree / { path=substr($0, 10); branch="(detached)"; flags=""; next }
+        /^branch / { branch=$0; sub(/^branch refs\/heads\//, "", branch); next }
+        /^detached$/ { branch="(detached)"; next }
+        /^bare$/ { flags=flags " bare"; next }
+        /^locked/ { flags=flags " locked"; next }
+        /^prunable/ { flags=flags " prunable"; next }
+        /^$/ {
+            if (path != "") {
+                marker = (path == current) ? "*" : " ";
+                printf "%s\t%s %s%s\t%s\n", path, marker, branch, flags, path;
+                path=""
+            }
+        }
+    '
+}
+
+pick_worktree() {
+    local current="$1" list choice
+    list="$(list_worktrees "${current}")" || return 1
+    choice="$(fzf_pick 'vdiff 选择 worktree> ' "${list}" '2,3')" || return $?
+    printf '%s' "${choice}"
+}
+
+ensure_ipc() {
+    local dir socket seen=" " newest=""
+    if [ -n "${VSCODE_IPC_HOOK_CLI:-}" ] && [ -S "${VSCODE_IPC_HOOK_CLI}" ]; then
+        export VSCODE_IPC_HOOK_CLI
+        return 0
+    fi
+
+    # Linux：读内核的 unix socket 监听表，直接取最新的已连接窗口。
+    # 注意不要用 code --status 探测：它要等客户端 UI 响应，窗口忙时会卡十几秒。
+    if [ -r /proc/net/unix ]; then
+        for socket in $(awk '$6 == "01" && $8 ~ /vscode-ipc-.*\.sock$/ { print $8 }' /proc/net/unix); do
+            case "${socket}" in
+                "${XDG_RUNTIME_DIR:-/nonexistent}"/* | "${TMPDIR:-/tmp}"/*) ;;
+                *) continue ;;
+            esac
+            [ -S "${socket}" ] || continue
+            if [ -z "${newest}" ] || [ "${socket}" -nt "${newest}" ]; then
+                newest="${socket}"
+            fi
+        done
+        if [ -n "${newest}" ]; then
+            export VSCODE_IPC_HOOK_CLI="${newest}"
+            return 0
+        fi
+        return 1
+    fi
+
+    # 其他平台：按 mtime 取最新的 socket。
+    for dir in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-/tmp}"; do
+        [ -n "${dir}" ] || continue
+        [ -d "${dir}" ] || continue
+        case "${seen}" in
+            *" ${dir} "*) continue ;;
+        esac
+        seen="${seen}${dir} "
+        for socket in $(ls -1t "${dir}"/vscode-ipc-*.sock 2>/dev/null); do
+            [ -S "${socket}" ] || continue
+            if [ -z "${newest}" ] || [ "${socket}" -nt "${newest}" ]; then
+                newest="${socket}"
+            fi
+        done
+    done
+    if [ -n "${newest}" ]; then
+        export VSCODE_IPC_HOOK_CLI="${newest}"
+        return 0
+    fi
+    return 1
+}
+
+is_remote_cli() {
+    case "${1}" in
+        */remote-cli/code) return 0 ;;
+    esac
+    if [ -L "${1}" ]; then
+        local target
+        target="$(readlink "${1}" 2>/dev/null || true)"
+        case "${target}" in
+            */remote-cli/code) return 0 ;;
+        esac
+    fi
+    return 1
+}
+
+build_request() {
+    local left_ref="" right_ref="" title="" empty_tree=""
+    local status_file records_file count=0
+    local status path_one path_two left_path right_path lref rref
+    local left_label right_label lbase rbase entry_title
+    local queue_dir request_file
+
+    case "${rev_count}" in
+        0)
+            left_ref="~"
+            title="工作区改动${worktree_label}"
+            ;;
+        1)
+            title="${spec}${worktree_label}"
+            case "${spec}" in
+                *...*)
+                    left_ref="$(git merge-base "${spec%%...*}" "${spec##*...}")" || return 1
+                    right_ref="${spec##*...}"
+                    ;;
+                *..*)
+                    left_ref="${spec%%..*}"
+                    right_ref="${spec##*..}"
+                    ;;
+                *)
+                    left_ref="${spec}"
+                    ;;
+            esac
+            ;;
+        *)
+            title="${spec}${worktree_label}"
+            left_ref="$(git merge-base "${rev_one}" "${rev_two}")" || return 1
+            right_ref="${rev_two}"
+            ;;
+    esac
+
+    empty_tree="$(git hash-object -t tree /dev/null)" || return 1
+    status_file="$(mktemp "${scratch_dir}/status.XXXXXX")" || return 1
+    records_file="$(mktemp "${scratch_dir}/records.XXXXXX")" || return 1
+
+    if [ -n "${spec}" ]; then
+        git --no-pager -c core.quotePath=false diff --no-ext-diff --name-status --find-renames \
+            "${spec}" -- "$@" >"${status_file}" || return 1
+    else
+        git --no-pager -c core.quotePath=false diff --no-ext-diff --name-status --find-renames \
+            -- "$@" >"${status_file}" || return 1
+    fi
+
+    while IFS=$'\t' read -r status path_one path_two; do
+        [ -n "${status}" ] || continue
+        case "${status}" in
+            A*) lref="-"; rref="${right_ref}"; left_path="${path_one}"; right_path="${path_one}" ;;
+            D*) lref="${left_ref}"; rref="-"; left_path="${path_one}"; right_path="${path_one}" ;;
+            R*) lref="${left_ref}"; rref="${right_ref}"; left_path="${path_one}"; right_path="${path_two}" ;;
+            *)
+                lref="${left_ref}"
+                rref="${right_ref}"
+                left_path="${path_one}"
+                right_path="${path_one}"
+                ;;
+        esac
+        lbase="${left_path##*/}"
+        rbase="${right_path##*/}"
+        case "${lref}" in
+            -) left_label="Empty" ;;
+            "~") left_label="Index" ;;
+            *) left_label="${lref}" ;;
+        esac
+        case "${rref}" in
+            -) right_label="Empty" ;;
+            "") right_label="Working Tree" ;;
+            *) right_label="${rref}" ;;
+        esac
+        if [ "${#left_label}" -gt 12 ]; then
+            left_label="${left_label:0:8}"
+        fi
+        if [ "${#right_label}" -gt 12 ]; then
+            right_label="${right_label:0:8}"
+        fi
+        entry_title="${lbase} (${left_label}) ↔ ${rbase} (${right_label})"
+        printf '%s\0%s\0%s\0%s\0%s\0' \
+            "${lref}" "${rref}" "${left_path}" "${right_path}" "${entry_title}" \
+            >>"${records_file}"
+        count=$((count + 1))
+    done <"${status_file}"
+
+    if [ "${count}" -eq 0 ]; then
+        rm -f "${status_file}" "${records_file}"
+        return 1
+    fi
+
+    queue_dir="${HOME}/.cache/configfiles/vdiff/requests"
+    mkdir -p "${queue_dir}" || return 1
+    request_file="${queue_dir}/req-$(date +%s)-$$.req"
+    {
+        printf '%s\0' "VDIFF1" "${panel}" "${repo_root}" "${title}" "${empty_tree}" "${count}"
+        cat "${records_file}"
+    } >"${request_file}.tmp" || return 1
+    mv "${request_file}.tmp" "${request_file}" || return 1
+    rm -f "${status_file}" "${records_file}"
+    printf '%s' "${request_file}"
+}
+
+wait_for_extension() {
+    local tries index marker
+    marker="${1%.req}.delegated"
+    tries="${VDIFF_REQUEST_TRIES:-24}"
+    index=0
+    while [ "${index}" -lt "${tries}" ]; do
+        if [ ! -e "${1}" ]; then
+            [ -e "${marker}" ] && return 2
+            return 0
+        fi
+        [ -e "${marker}" ] && return 2
+        sleep 0.05
+        index=$((index + 1))
+    done
+    return 1
+}
+
+# 供 git difftool --extcmd 回调：接收 $LOCAL $REMOTE，补齐 /dev/null 后打开。
+if [ "${1:-}" = "__open" ]; then
+    shift
+    left="${1:-}"
+    right="${2:-}"
+
+    repo_root="${VDIFF_REPO_ROOT:-$(pwd)}"
+
+    # git difftool 退出时会删掉临时 blob，先把两侧落到缓存目录再打开，
+    # 否则 VS Code 异步加载文件时会报 file not found。
+    prepare_side() {
+        local path="$1" name target
+        if [ "${path}" = "/dev/null" ]; then
+            if [ -n "${VDIFF_EMPTY:-}" ] && [ -f "${VDIFF_EMPTY}" ]; then
+                printf '%s' "${VDIFF_EMPTY}"
+            else
+                printf '%s' "/dev/null"
+            fi
+            return 0
+        fi
+        case "${path}" in
+            /*) ;;
+            *) path="$(pwd)/${path}" ;;
+        esac
+        case "${path}" in
+            "${repo_root}"/*)
+                printf '%s' "${path}"
+                return 0
+                ;;
+        esac
+        name="${path##*/}"
+        target="$(mktemp -d "${VDIFF_FILES_CACHE:-${TMPDIR:-/tmp}}/XXXXXX")"
+        cp "${path}" "${target}/${name}" || return 1
+        printf '%s' "${target}/${name}"
+    }
+
+    left="$(prepare_side "${left}")" || exit 1
+    right="$(prepare_side "${right}")" || exit 1
+
+    exec "${VDIFF_CODE_BIN:-code}" --reuse-window --diff "${left}" "${right}"
+fi
+
+script_path="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+case "${script_path}" in
+    /*) ;;
+    *) script_path="$(cd "$(dirname "${script_path}")" && pwd)/$(basename "${script_path}")" ;;
+esac
+
+mode="files"
+pick=0
+panel="changes"
+rev_one=""
+rev_two=""
+rev_count=0
+pick_kinds=()
+want_worktree=0
+worktree_label=""
+
+while [ "$#" -gt 0 ]; do
+    case "${1}" in
+        -b | --branch)
+            pick_kinds+=("branch")
+            ;;
+        -t | --tag)
+            pick_kinds+=("tag")
+            ;;
+        -w | --worktree)
+            want_worktree=1
+            ;;
+        -f | --files)
+            mode="files"
+            panel="diff"
+            ;;
+        -s | --select)
+            pick=1
+            ;;
+        -m | --multi)
+            panel="changes"
+            ;;
+        -p | --patch)
+            mode="patch"
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            printf 'vdiff: 未知选项：%s\n' "${1}" >&2
+            exit 2
+            ;;
+        *)
+            rev_count=$((rev_count + 1))
+            case "${rev_count}" in
+                1) rev_one="${1}" ;;
+                2) rev_two="${1}" ;;
+                *)
+                    printf 'vdiff: 最多接受两个 revision\n' >&2
+                    exit 2
+                    ;;
+            esac
+            ;;
+    esac
+    shift
+done
+
+if [ "${#pick_kinds[@]}" -gt 0 ] && [ "${rev_count}" -gt 0 ]; then
+    printf 'vdiff: 不要同时使用 -b/-t 和 revision 参数\n' >&2
+    exit 2
+fi
+if [ "${#pick_kinds[@]}" -gt 2 ]; then
+    printf 'vdiff: -b/-t 最多选择两次（base 和 target）\n' >&2
+    exit 2
+fi
+
+case "${rev_count}" in
+    0) spec="" ;;
+    1) spec="${rev_one}" ;;
+    2) spec="${rev_one}...${rev_two}" ;;
+esac
+
+current_root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    printf 'vdiff: 当前目录不在 Git 仓库中\n' >&2
+    exit 1
+}
+cd "${current_root}"
+
+if [ "${#pick_kinds[@]}" -gt 0 ]; then
+    picked_refs=()
+    for kind in "${pick_kinds[@]}"; do
+        if [ "${kind}" = "branch" ]; then
+            picked_ref="$(pick_branch)" || {
+                status=$?
+                [ "${status}" -eq 1 ] && exit 0
+                exit "${status}"
+            }
+        else
+            picked_ref="$(pick_tag)" || {
+                status=$?
+                [ "${status}" -eq 1 ] && exit 0
+                exit "${status}"
+            }
+        fi
+        picked_refs+=("${picked_ref}")
+    done
+    case "${#picked_refs[@]}" in
+        0) spec="" ;;
+        1)
+            rev_one="${picked_refs[0]}"
+            rev_count=1
+            spec="${rev_one}"
+            ;;
+        2)
+            rev_one="${picked_refs[0]}"
+            rev_two="${picked_refs[1]}"
+            rev_count=2
+            spec="${rev_one}...${rev_two}"
+            ;;
+    esac
+fi
+
+if [ "${want_worktree}" = "1" ]; then
+    repo_root="$(pick_worktree "${current_root}")" || {
+        status=$?
+        [ "${status}" -eq 1 ] && exit 0
+        exit "${status}"
+    }
+    worktree_label=" @ ${repo_root##*/}"
+else
+    repo_root="${current_root}"
+fi
+cd "${repo_root}"
+
+cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/configfiles/vdiff"
+repo_key="$(printf '%s' "${repo_root}" | cksum | awk '{print $1}')"
+scratch_dir="${cache_root}/${repo_root##*/}-${repo_key}"
+mkdir -p "${scratch_dir}"
+slug_source="${spec:-worktree}"
+if [ "${want_worktree}" = "1" ]; then
+    slug_source="${slug_source}-${repo_root##*/}"
+fi
+slug="$(printf '%s' "${slug_source}" | tr -c 'A-Za-z0-9._-' '_')"
+
+patch_file=""
+if [ "${mode}" != "patch" ] || [ "${pick}" = "1" ]; then
+    if [ -n "${spec}" ]; then
+        if git --no-pager diff --quiet "${spec}" -- "$@"; then
+            printf 'vdiff: 没有差异\n'
+            exit 0
+        fi
+    else
+        if git --no-pager diff --quiet -- "$@"; then
+            printf 'vdiff: 没有差异\n'
+            exit 0
+        fi
+    fi
+fi
+
+if [ "${pick}" = "1" ]; then
+    if ! command -v fzf >/dev/null 2>&1; then
+        printf 'vdiff: -s 需要 fzf\n' >&2
+        exit 127
+    fi
+    if [ -n "${spec}" ]; then
+        selected="$(git --no-pager diff --name-only "${spec}" -- "$@" |
+            fzf --multi --height=80% --prompt='vdiff 选择文件> ')" || exit 0
+    else
+        selected="$(git --no-pager diff --name-only -- "$@" |
+            fzf --multi --height=80% --prompt='vdiff 选择文件> ')" || exit 0
+    fi
+    [ -n "${selected}" ] || exit 0
+    set --
+    while IFS= read -r chosen; do
+        [ -n "${chosen}" ] || continue
+        set -- "$@" "${chosen}"
+    done <<EOF
+${selected}
+EOF
+fi
+
+if [ "${mode}" = "files" ]; then
+    request_file=""
+    if request_file="$(build_request "$@")"; then
+        wait_status=0
+        wait_for_extension "${request_file}" || wait_status=$?
+        if [ "${wait_status}" -eq 0 ]; then
+            printf 'vdiff: 已交给 VS Code 插件\n'
+            exit 0
+        fi
+        if [ "${wait_status}" -eq 2 ]; then
+            printf 'vdiff: 正在新窗口中打开\n'
+            exit 0
+        fi
+        rm -f "${request_file}"
+    fi
+fi
+
+if [ "${mode}" = "patch" ]; then
+    patch_file="${scratch_dir}/${slug}.diff"
+    if [ -n "${spec}" ]; then
+        git --no-pager diff --no-color --no-ext-diff \
+            --src-prefix=a/ --dst-prefix=b/ "${spec}" -- "$@" >"${patch_file}"
+    else
+        git --no-pager diff --no-color --no-ext-diff \
+            --src-prefix=a/ --dst-prefix=b/ -- "$@" >"${patch_file}"
+    fi
+    if [ ! -s "${patch_file}" ]; then
+        rm -f "${patch_file}"
+        printf 'vdiff: 没有差异\n'
+        exit 0
+    fi
+fi
+
+if ! code_bin="$(resolve_code)"; then
+    printf 'vdiff: 未找到 VS Code CLI\n' >&2
+    printf '  在 VS Code 的 Remote-SSH 集成终端里执行，VS Code 会把 code 命令注入 PATH。\n' >&2
+    if [ -n "${patch_file}" ]; then
+        printf 'diff 已生成：%s\n' "${patch_file}" >&2
+    fi
+    exit 127
+fi
+
+if is_remote_cli "${code_bin}" && ! ensure_ipc; then
+    printf 'vdiff: 没有已连接的 VS Code 窗口（未找到 vscode-ipc-*.sock）\n' >&2
+    printf '  请在 VS Code 的 Remote-SSH 集成终端里执行，或先在本机用 Remote-SSH 连上这台设备。\n' >&2
+    if [ -n "${patch_file}" ]; then
+        printf 'diff 已生成：%s\n' "${patch_file}" >&2
+    fi
+    exit 1
+fi
+
+if [ "${mode}" = "patch" ]; then
+    "${code_bin}" --reuse-window "${patch_file}"
+    exit 0
+fi
+
+empty_file="${scratch_dir}/empty"
+: >"${empty_file}"
+files_cache="${scratch_dir}/files"
+mkdir -p "${files_cache}"
+export VDIFF_EMPTY="${empty_file}"
+export VDIFF_FILES_CACHE="${files_cache}"
+export VDIFF_REPO_ROOT="${repo_root}"
+export VDIFF_CODE_BIN="${code_bin}"
+
+if [ -n "${spec}" ]; then
+    git difftool -y --extcmd="'${script_path}' __open" "${spec}" -- "$@"
+else
+    git difftool -y --extcmd="'${script_path}' __open" -- "$@"
+fi
