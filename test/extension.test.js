@@ -169,6 +169,8 @@ test('review window opens multi diff editor with file tree resources', async () 
     const workspace = fileUri(
         path.join(home, '.cache', 'configfiles', 'vdiff', 'workspaces', 'repo.code-workspace')
     );
+    fs.mkdirSync(path.dirname(workspace.fsPath), { recursive: true });
+    fs.writeFileSync(`${workspace.fsPath}.repo`, '/repo\n');
     const extension = setup(home, workspace, [folder('/empty')]);
     const requestFile = path.join(
         home,
@@ -280,6 +282,7 @@ test('plain window claims request and opens review workspace', async () => {
     const workspaceFile = opened.args[0].fsPath;
     const content = JSON.parse(fs.readFileSync(workspaceFile, 'utf8'));
     assert.equal(content.settings['diffEditor.renderSideBySide'], false);
+    assert.equal(fs.readFileSync(`${workspaceFile}.repo`, 'utf8').trim(), '/repo');
     assert.match(content.folders[0].path, /empty$/);
     assert.ok(fs.existsSync(content.folders[0].path));
     assert.equal(fs.existsSync(requestFile), false);
@@ -292,6 +295,8 @@ test('per-file panel opens vscode.diff with git uris', async () => {
     const workspace = fileUri(
         path.join(home, '.cache', 'configfiles', 'vdiff', 'workspaces', 'repo.code-workspace')
     );
+    fs.mkdirSync(path.dirname(workspace.fsPath), { recursive: true });
+    fs.writeFileSync(`${workspace.fsPath}.repo`, '/repo\n');
     const extension = setup(home, workspace, [folder('/empty')]);
     const requestFile = path.join(
         home,
@@ -321,6 +326,49 @@ test('per-file panel opens vscode.diff with git uris', async () => {
     assert.equal(opened.args[0].ref, 'base');
     assert.equal(opened.args[1].ref, 'feat');
     assert.equal(opened.args[2], 'a (base) ↔ a (feat)');
+    assert.deepEqual(errors, []);
+});
+
+test('review window ignores requests for another repository', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const workspace = fileUri(
+        path.join(home, '.cache', 'configfiles', 'vdiff', 'workspaces', 'repo-a.code-workspace')
+    );
+    fs.mkdirSync(path.dirname(workspace.fsPath), { recursive: true });
+    fs.writeFileSync(`${workspace.fsPath}.repo`, '/repo-a\n');
+    const extension = setup(home, workspace, [folder('/empty')]);
+    const requestFile = path.join(
+        home,
+        '.cache',
+        'configfiles',
+        'vdiff',
+        'requests',
+        'req-other.req'
+    );
+    fs.writeFileSync(
+        requestFile,
+        manifest({
+            repo: '/repo-b',
+            files: [
+                {
+                    leftRef: 'base',
+                    rightRef: 'feat',
+                    leftPath: 'a.txt',
+                    rightPath: 'a.txt',
+                    title: 'a',
+                },
+            ],
+        })
+    );
+
+    activate(extension);
+    await delay(50);
+
+    assert.equal(
+        calls.some((call) => call.command === '_workbench.openMultiDiffEditor'),
+        false
+    );
+    assert.ok(fs.existsSync(requestFile));
     assert.deepEqual(errors, []);
 });
 

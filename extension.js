@@ -37,6 +37,7 @@ const COMPLETION_PATHS = {
 let channel;
 let watcher;
 let treeProvider;
+let reviewRepository;
 
 function fileLog(message) {
     try {
@@ -488,7 +489,7 @@ function isInside(target, root) {
 
 const WORKSPACE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
 // 评审窗口布局变更时改这个版本号，避免复用旧布局的窗口。
-const WORKSPACE_REVISION = '2';
+const WORKSPACE_REVISION = '3';
 
 function vdiffWorkspaceFile(repository) {
     fs.mkdirSync(WORKSPACE_DIR, { recursive: true, mode: 0o700 });
@@ -507,7 +508,19 @@ function vdiffWorkspaceFile(repository) {
         settings: { 'diffEditor.renderSideBySide': false },
     };
     fs.writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
+    fs.writeFileSync(`${file}.repo`, `${repository}\n`);
     return file;
+}
+
+function reviewRepositoryFor(workspaceFile) {
+    if (!workspaceFile || !isInside(workspaceFile.fsPath, WORKSPACE_DIR)) {
+        return undefined;
+    }
+    try {
+        return fs.readFileSync(`${workspaceFile.fsPath}.repo`, 'utf8').trim() || undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 function processRequest(name) {
@@ -541,6 +554,13 @@ function processRequest(name) {
     const workspaceFile = vscode.workspace.workspaceFile;
     const isReviewWindow =
         !!workspaceFile && isInside(workspaceFile.fsPath, WORKSPACE_DIR);
+    const reviewRepo = reviewRepository || reviewRepositoryFor(workspaceFile);
+    if (isReviewWindow && reviewRepo && request.repository !== reviewRepo) {
+        fileLog(
+            `skip ${name}: review window repo=${reviewRepo} request repo=${request.repository}`
+        );
+        return;
+    }
     const configuredMode = vscode.workspace
         .getConfiguration('vdiff')
         .get('openMode', 'dedicated');
@@ -596,9 +616,11 @@ function scanQueue() {
 
 function activate(context) {
     fs.mkdirSync(QUEUE_DIR, { recursive: true, mode: 0o700 });
+    reviewRepository = reviewRepositoryFor(vscode.workspace.workspaceFile);
     fileLog(
         `activate v${EXTENSION_VERSION} remote=${vscode.env.remoteName || '-'} ` +
             `workspace=${vscode.workspace.workspaceFile ? vscode.workspace.workspaceFile.fsPath : '-'} ` +
+            `reviewRepo=${reviewRepository || '-'} ` +
             `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
     );
     try {
