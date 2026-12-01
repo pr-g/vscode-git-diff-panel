@@ -106,10 +106,29 @@ async function openRequest(request) {
     }
     if (request.panel === 'changes') {
         try {
-            await vscode.commands.executeCommand('vscode.changes', request.title, resources);
+            // Git 扩展的「Compare」面板用的是这个内部命令，才有变更文件树。
+            const multiResources = request.files.map((file) => ({
+                originalUri:
+                    file.leftRef === EMPTY_REF
+                        ? undefined
+                        : toUri(git, request, file.leftRef, file.leftPath),
+                modifiedUri:
+                    file.rightRef === EMPTY_REF
+                        ? undefined
+                        : toUri(git, request, file.rightRef, file.rightPath),
+            }));
+            const source = vscode.Uri.from({
+                scheme: 'vdiff-refs',
+                path: `${request.repository}/${request.title}`,
+            });
+            await vscode.commands.executeCommand('_workbench.openMultiDiffEditor', {
+                multiDiffSourceUri: source,
+                title: request.title,
+                resources: multiResources,
+            });
             return;
         } catch (error) {
-            log(`vscode.changes 不可用，改为逐文件打开：${error}`);
+            log(`多文件面板不可用，改为逐文件打开：${error}`);
         }
     }
     for (let i = 0; i < resources.length; i += 1) {
