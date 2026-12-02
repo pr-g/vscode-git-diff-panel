@@ -3,7 +3,7 @@
   "displayName": "Git Diff Panel (vdiff)",
   "description": "Open terminal-driven Git diffs in VS Code's native multi-file Changes editor, with a compact change tree and single-column inline diffs.",
   "publisher": "pr-g",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -41,7 +41,7 @@
       },
       {
         "command": "vdiff.installCli",
-        "title": "vdiff: 安装/更新命令行工具"
+        "title": "vdiff: Install/Update CLI"
       }
     ],
     "configuration": {

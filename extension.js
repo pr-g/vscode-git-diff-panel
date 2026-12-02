@@ -148,7 +148,7 @@ function installCli(context, force) {
         return { skipped: true };
     }
     if (!force && vscode.workspace.isTrusted === false) {
-        fileLog('工作区未受信任，跳过 CLI 自动安装；可执行 vdiff: 安装/更新命令行工具');
+        fileLog('工作区未受信任，跳过 CLI 自动安装；可执行 vdiff: Install/Update CLI');
         return { skipped: true };
     }
     if (!context || typeof context.asAbsolutePath !== 'function') {
@@ -219,22 +219,22 @@ function cliPathHint() {
 }
 
 function cliHostLabel() {
-    return vscode.env.remoteName ? '远程' : '本地';
+    return vscode.env.remoteName ? 'remote' : 'local';
 }
 
 function reportCliResult(message) {
     const host = cliHostLabel();
     if (cliDirInPath()) {
-        vscode.window.showInformationMessage(`${message}（${host}）`);
+        vscode.window.showInformationMessage(`${message} (${host})`);
         return;
     }
     vscode.window
         .showWarningMessage(
-            `${message}（${host}）；但 ${CLI_DIR} 不在${host} PATH 中，新终端可能找不到 vdiff。`,
-            '复制 PATH 配置'
+            `${message} (${host}), but ${CLI_DIR} is not on the ${host} PATH; new terminals may not find vdiff.`,
+            'Copy PATH setting'
         )
         .then((choice) => {
-            if (choice === '复制 PATH 配置') {
+            if (choice === 'Copy PATH setting') {
                 return vscode.env.clipboard.writeText(cliPathHint());
             }
         });
@@ -660,7 +660,7 @@ function activate(context) {
     try {
         const result = installCli(context);
         if (result && result.installed) {
-            reportCliResult(`vdiff CLI 已安装：${result.target}`);
+            reportCliResult(`vdiff CLI installed: ${result.target}`);
         }
     } catch (error) {
         fileLog(`CLI 自动安装失败：${error}`);
@@ -676,9 +676,9 @@ function activate(context) {
         vscode.commands.registerCommand('vdiff.installCli', async () => {
             const result = installCli(context, true);
             const target = result && result.target ? result.target : CLI_PATH;
-            const kept = result && result.kept ? '（保留已有命令）' : '';
+            const kept = result && result.kept ? ' (existing command kept)' : '';
             reportCliResult(
-                `vdiff CLI ${target}${kept}；补全文件 ${result ? result.completions : 0} 个`
+                `vdiff CLI ${target}${kept}; completion files: ${result ? result.completions : 0}`
             );
         })
     );

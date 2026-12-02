@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.3.vsix
+code --install-extension git-diff-panel-0.7.4.vsix
 ```
 
 ### From source
@@ -105,7 +105,7 @@ The extension bundles `bin/vdiff` in the VSIX. On activation it installs:
 Make sure `~/.local/bin` is on `PATH`, then run `vdiff` inside any Git
 repository. If the CLI was not installed (for example because the workspace is
 untrusted or `vdiff.installCli` is `off`), run the command
-`vdiff: 安装/更新命令行工具`, or install it manually:
+`vdiff: Install/Update CLI`, or install it manually:
 
 ```bash
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
@@ -255,7 +255,7 @@ request files and talks to the built-in Git extension.
 - **No fzf.** `-b`, `-t`, `-r`, `-s`, and `-w` need `fzf`; plain revision
   arguments do not.
 - **`vdiff: command not found`.** Check `~/.local/bin` is on `PATH`, or run
-  `vdiff: 安装/更新命令行工具`.
+  `vdiff: Install/Update CLI`.
 - **`vdiff <base> stage` fails.** `stage` is not a Git revision. Use
   `vdiff <base>` for the working tree, or `git diff --cached <base>` for the
   index.

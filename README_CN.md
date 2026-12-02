@@ -59,7 +59,7 @@ home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.3.vsix
+code --install-extension git-diff-panel-0.7.4.vsix
 ```
 
 ### 从源码安装
@@ -86,7 +86,7 @@ VSIX 里已包含 `bin/vdiff`。插件激活时会自动安装：
 
 确保 `~/.local/bin` 在 `PATH` 中，然后在任意 Git 仓库里直接运行 `vdiff`。
 如果因为工作区未受信任、或 `vdiff.installCli` 设为 `off` 而没有自动安装，
-执行命令 `vdiff: 安装/更新命令行工具`，或手动安装：
+执行命令 `vdiff: Install/Update CLI`，或手动安装：
 
 ```bash
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
@@ -217,7 +217,7 @@ VDIFF2 <panel> <repo> <title> <emptyTree> <count> <openMode>
   `vdiff`；CLI 会在远端自动安装，`./install.sh` 只用于源码开发。
 - **没有 fzf**：`-b`、`-t`、`-r`、`-s`、`-w` 需要；直接写 revision 不需要。
 - **`vdiff: command not found`**：确认 `~/.local/bin` 在 `PATH`，或执行
-  `vdiff: 安装/更新命令行工具`。
+  `vdiff: Install/Update CLI`。
 - **`vdiff <base> stage` 报错**：`stage` 不是 Git revision。对比工作区用
   `vdiff <base>`，只看暂存区用 `git diff --cached <base>`。
 - **本地工作区没反应**：CLI 写入的是它所在机器的 home，插件读取的是扩展宿主

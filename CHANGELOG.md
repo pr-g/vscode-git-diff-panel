@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- Use English labels for the CLI install command, notifications, and PATH
+  warning.
+
 ## 0.7.3
 
 - Validate revisions before diffing, so unknown refs (including
