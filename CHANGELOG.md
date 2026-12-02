@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5
+
+- Install `~/.local/bin/vdiff` as a copy instead of a versioned symlink, so
+  extension upgrades cannot leave a dangling CLI. Existing symlinks are
+  migrated on activation.
+
 ## 0.7.4
 
 - Use English labels for the CLI install command, notifications, and PATH

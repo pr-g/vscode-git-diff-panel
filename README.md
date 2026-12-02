@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.4.vsix
+code --install-extension git-diff-panel-0.7.5.vsix
 ```
 
 ### From source
@@ -97,7 +97,7 @@ Remote-SSH that is the remote machine. Reload the VS Code window afterwards
 
 The extension bundles `bin/vdiff` in the VSIX. On activation it installs:
 
-- `~/.local/bin/vdiff` (symlink to the bundled script)
+- `~/.local/bin/vdiff` (copy of the bundled script, refreshed on activation)
 - bash completion in `~/.local/share/bash-completion/completions/vdiff`
 - zsh completion in `~/.local/share/zsh/site-functions/_vdiff`
 - fish completion in `~/.config/fish/completions/vdiff.fish`

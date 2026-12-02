@@ -141,8 +141,8 @@ cli_dir="${HOME}/.local/bin"
 cli_target="${cli_dir}/vdiff"
 if [ ! -e "${cli_target}" ] && [ ! -L "${cli_target}" ]; then
     mkdir -p "${cli_dir}"
-    ln -s "${source_dir}/bin/vdiff" "${cli_target}"
-    printf '已安装 CLI：%s -> %s\n' "${cli_target}" "${source_dir}/bin/vdiff"
+    install -m 0755 "${source_dir}/bin/vdiff" "${cli_target}"
+    printf '已安装 CLI：%s\n' "${cli_target}"
 else
     printf '保留已有 CLI：%s\n' "${cli_target}"
 fi

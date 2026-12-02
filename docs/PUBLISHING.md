@@ -83,7 +83,7 @@ VSCE_PAT=xxxxxxxx npx vsce publish
 Useful variants:
 
 ```bash
-npx vsce package                 # build git-diff-panel-0.7.4.vsix
+npx vsce package                 # build git-diff-panel-0.7.5.vsix
 npx vsce publish patch           # bump patch version, then publish
 npx vsce publish minor           # bump minor version, then publish
 npx vsce publish --pre-release   # publish a pre-release version
@@ -107,8 +107,8 @@ the VSIX to a GitHub Release.
 3. Create and push a tag:
 
 ```bash
-git tag v0.7.4
-git push origin v0.7.4
+git tag v0.7.5
+git push origin v0.7.5
 ```
 
 The workflow does not bump the version for you. If the version in
@@ -121,7 +121,7 @@ Open VSX is used by VSCodium, Gitpod, and some other editors. It is independent
 of the Microsoft Marketplace.
 
 ```bash
-npx ovsx publish git-diff-panel-0.7.4.vsix -p "$OVSX_PAT"
+npx ovsx publish git-diff-panel-0.7.5.vsix -p "$OVSX_PAT"
 ```
 
 Create a token at <https://open-vsx.org> and add it as the `OVSX_PAT` secret if

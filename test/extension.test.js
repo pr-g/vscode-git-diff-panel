@@ -482,8 +482,9 @@ test('activation installs the bundled CLI and shell completion', async () => {
     await delay(300);
 
     const target = path.join(home, '.local', 'bin', 'vdiff');
-    assert.ok(fs.lstatSync(target).isSymbolicLink(), target);
-    assert.equal(fs.realpathSync(target), fs.realpathSync(source));
+    const targetStat = fs.lstatSync(target);
+    assert.ok(targetStat.isFile(), target);
+    assert.equal(fs.readFileSync(target, 'utf8'), fs.readFileSync(source, 'utf8'));
     const completion = path.join(
         home,
         '.local',
@@ -494,5 +495,42 @@ test('activation installs the bundled CLI and shell completion', async () => {
     );
     assert.ok(fs.existsSync(completion), completion);
     assert.match(fs.readFileSync(completion, 'utf8'), /_vdiff_complete/);
+    assert.deepEqual(errors, []);
+});
+
+test('activation migrates a versioned CLI symlink to a stable copy', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const oldExtensionDir = path.join(
+        home,
+        'extensions',
+        'pr-g.git-diff-panel-0.7.4'
+    );
+    fs.mkdirSync(path.join(oldExtensionDir, 'bin'), { recursive: true });
+    const oldSource = path.join(oldExtensionDir, 'bin', 'vdiff');
+    fs.copyFileSync(path.join(__dirname, '..', 'bin', 'vdiff'), oldSource);
+    fs.chmodSync(oldSource, 0o755);
+
+    const target = path.join(home, '.local', 'bin', 'vdiff');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.symlinkSync(oldSource, target);
+
+    const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-ext-'));
+    fs.mkdirSync(path.join(extensionDir, 'bin'), { recursive: true });
+    const source = path.join(extensionDir, 'bin', 'vdiff');
+    fs.copyFileSync(path.join(__dirname, '..', 'bin', 'vdiff'), source);
+    fs.chmodSync(source, 0o755);
+
+    const extension = setup(home, undefined, [folder('/work')], {
+        installCli: 'auto',
+    });
+    activate(extension, {
+        subscriptions: [],
+        asAbsolutePath: (relative) => path.join(extensionDir, relative),
+    });
+    await delay(300);
+
+    const targetStat = fs.lstatSync(target);
+    assert.ok(targetStat.isFile(), target);
+    assert.equal(fs.readFileSync(target, 'utf8'), fs.readFileSync(source, 'utf8'));
     assert.deepEqual(errors, []);
 });

@@ -105,6 +105,42 @@ function ensureExecutable(file) {
     } catch {}
 }
 
+function writeCliCopy(source) {
+    const temp = `${CLI_PATH}.tmp-${process.pid}`;
+    try {
+        fs.copyFileSync(source, temp);
+        ensureExecutable(temp);
+        if (process.platform === 'win32' && safeLstat(CLI_PATH)) {
+            fs.unlinkSync(CLI_PATH);
+        }
+        fs.renameSync(temp, CLI_PATH);
+    } catch (error) {
+        try {
+            fs.unlinkSync(temp);
+        } catch {}
+        throw error;
+    }
+}
+
+function installCliFile(source) {
+    const stats = safeLstat(CLI_PATH);
+    if (stats && !isOurCli(CLI_PATH, source)) {
+        return undefined;
+    }
+    if (stats && !stats.isSymbolicLink()) {
+        try {
+            const current = fs.readFileSync(CLI_PATH);
+            const wanted = fs.readFileSync(source);
+            if (current.equals(wanted)) {
+                ensureExecutable(CLI_PATH);
+                return false;
+            }
+        } catch {}
+    }
+    writeCliCopy(source);
+    return true;
+}
+
 function writeCompletion(source, shell) {
     if (process.platform === 'win32') {
         return false;
@@ -165,30 +201,12 @@ function installCli(context, force) {
     let kept = false;
     try {
         fs.mkdirSync(CLI_DIR, { recursive: true, mode: 0o755 });
-        if (!safeLstat(CLI_PATH)) {
-            if (process.platform === 'win32') {
-                fs.copyFileSync(source, CLI_PATH);
-            } else {
-                fs.symlinkSync(source, CLI_PATH);
-            }
-            ensureExecutable(CLI_PATH);
-            installed = true;
-        } else if (isOurCli(CLI_PATH, source)) {
-            const current = linkTarget(CLI_PATH);
-            if (current && path.resolve(current) === path.resolve(source)) {
-                ensureExecutable(source);
-            } else if (current) {
-                fs.unlinkSync(CLI_PATH);
-                fs.symlinkSync(source, CLI_PATH);
-                installed = true;
-            } else {
-                fs.copyFileSync(source, CLI_PATH);
-                installed = true;
-            }
-            ensureExecutable(CLI_PATH);
-        } else {
+        const result = installCliFile(source);
+        if (result === undefined) {
             kept = true;
             fileLog(`保留已有命令：${CLI_PATH}`);
+        } else {
+            installed = result;
         }
     } catch (error) {
         fileLog(`安装 vdiff CLI 失败：${error}`);

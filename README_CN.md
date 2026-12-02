@@ -59,7 +59,7 @@ home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.4.vsix
+code --install-extension git-diff-panel-0.7.5.vsix
 ```
 
 ### 从源码安装
@@ -79,7 +79,7 @@ npm run package
 
 VSIX 里已包含 `bin/vdiff`。插件激活时会自动安装：
 
-- `~/.local/bin/vdiff`（指向插件内置脚本的软链）
+- `~/.local/bin/vdiff`（插件内置脚本的副本，激活时刷新）
 - bash 补全：`~/.local/share/bash-completion/completions/vdiff`
 - zsh 补全：`~/.local/share/zsh/site-functions/_vdiff`
 - fish 补全：`~/.config/fish/completions/vdiff.fish`
