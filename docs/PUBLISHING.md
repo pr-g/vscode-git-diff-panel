@@ -31,9 +31,31 @@ different account or repository name.
    `package.json` to match).
 4. Keep the publisher ID and display name; they appear on the listing.
 
-## 3. Create a Personal Access Token
+## 3. Authenticate with Trusted Publishing
 
-`vsce` publishes through Azure DevOps:
+The release workflow publishes from GitHub Actions, so use Marketplace Trusted
+Publishing instead of a Personal Access Token (PAT). This eliminates the PAT
+and does not require an Azure DevOps organization.
+
+1. Open <https://marketplace.visualstudio.com/manage> and sign in with the
+   Microsoft account that owns the `pr-g` publisher.
+2. Open the publisher and select **Trusted Publishing**.
+3. Expand **Create** and fill in:
+   - **Policy name**: `Release workflow`
+   - **Repository owner**: `pr-g`
+   - **Repository**: `vscode-git-diff-panel`
+   - **Workflow**: `release.yml`
+   - **Environment**: leave empty (the workflow uses no GitHub environment)
+4. Select **Create**.
+
+The policy must match the repository owner, repository, and workflow filename
+exactly. The workflow requests a short-lived token through `--oidc`, so no
+`VSCE_PAT` secret is needed. For a private repository, run the workflow once
+within 48 hours of creating the policy to activate it.
+
+### Fallback: Personal Access Token
+
+Use a PAT only for manual publishing from your machine:
 
 1. Open <https://dev.azure.com> and sign in with the same Microsoft account.
 2. User settings → **Personal access tokens** → **New Token**.
@@ -80,7 +102,7 @@ The repository includes `.github/workflows/release.yml`. It runs on tags
 matching `v*`, packages the VSIX, publishes to the Marketplace, and attaches
 the VSIX to a GitHub Release.
 
-1. Add a repository secret named `VSCE_PAT` with the PAT from step 3.
+1. Create the Trusted Publishing policy from step 3.
 2. Make sure `package.json` already has the version you want to release.
 3. Create and push a tag:
 
@@ -121,7 +143,8 @@ VSX by default; add a step if you need it.
 | Error | Cause | Fix |
 | :--- | :--- | :--- |
 | `Publisher not found` | `publisher` in `package.json` differs from the Marketplace publisher ID | Create the publisher or fix `publisher` |
-| `401` / `403` | PAT expired, wrong account, or missing Marketplace Manage scope | Create a new PAT with the right scope |
+| `401` / `403` with `--oidc` | Trusted Publishing policy missing, or its repository/workflow values do not match | Recreate the policy with the exact owner, repository, and workflow filename |
+| `401` / `403` with a PAT | PAT expired, wrong account, or missing Marketplace Manage scope | Create a new PAT with the right scope |
 | `Extension version already exists` | Version was already published | Bump `version` and republish |
 | `Missing repository` | `repository` is absent from `package.json` | Add the GitHub URL |
 | `Icon must be a PNG` | Icon is SVG or another format | Use a 128×128 PNG |
