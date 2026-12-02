@@ -3,7 +3,7 @@
   "displayName": "Git Diff Panel (vdiff)",
   "description": "Open terminal-driven Git diffs in VS Code's native multi-file Changes editor, with a compact change tree and single-column inline diffs.",
   "publisher": "pr-g",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -60,6 +60,12 @@
           "default": "dedicated",
           "scope": "window",
           "description": "Where incoming diffs open: a dedicated review window or an already-open window."
+        },
+        "vdiff.review.minimalUI": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Use a minimal dedicated review window: hide the activity bar, secondary side bar, status bar, tabs, breadcrumbs, minimap, layout controls, and welcome tips."
         },
         "vdiff.installCli": {
           "type": "string",

@@ -521,10 +521,26 @@ function showRequest(request) {
         treeProvider.setRequest(request);
     }
     vscode.commands.executeCommand('setContext', 'vdiff.hasChanges', true);
-    openRequest(request).catch((error) => {
-        log(`打开失败：${error && error.stack ? error.stack : error}`);
-        vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
-    });
+    openRequest(request)
+        .then(() => {
+            if (reviewRepository) {
+                void revealChangesView();
+            }
+        })
+        .catch((error) => {
+            log(`打开失败：${error && error.stack ? error.stack : error}`);
+            vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
+        });
+}
+
+async function revealChangesView() {
+    try {
+        await vscode.commands.executeCommand('workbench.view.explorer');
+        await vscode.commands.executeCommand('vdiff.changes.focus');
+        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+    } catch (error) {
+        fileLog(`显示 Changes 视图失败：${error}`);
+    }
 }
 
 function readQueue() {
@@ -542,13 +558,39 @@ function isInside(target, root) {
 
 const WORKSPACE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
 // 评审窗口布局变更时改这个版本号，避免复用旧布局的窗口。
-const WORKSPACE_REVISION = '3';
+const WORKSPACE_REVISION = '5';
+
+function reviewWindowSettings(minimal) {
+    const settings = {
+        'diffEditor.renderSideBySide': false,
+        'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    };
+    if (!minimal) {
+        return settings;
+    }
+    return {
+        ...settings,
+        'workbench.activityBar.location': 'hidden',
+        'workbench.statusBar.visible': false,
+        'workbench.editor.showTabs': 'none',
+        'workbench.editor.empty.hint': 'hidden',
+        'breadcrumbs.enabled': false,
+        'editor.minimap.enabled': false,
+        'workbench.layoutControl.enabled': false,
+        'window.commandCenter': false,
+        'workbench.startupEditor': 'none',
+        'workbench.tips.enabled': false,
+    };
+}
 
 function vdiffWorkspaceFile(repository) {
     fs.mkdirSync(WORKSPACE_DIR, { recursive: true, mode: 0o700 });
+    const minimal = vscode.workspace
+        .getConfiguration('vdiff')
+        .get('reviewMinimalUI', true);
     const key = crypto
         .createHash('sha1')
-        .update(`${repository}|${WORKSPACE_REVISION}`)
+        .update(`${repository}|${WORKSPACE_REVISION}|${minimal ? 'minimal' : 'full'}`)
         .digest('hex')
         .slice(0, 12);
     const root = path.join(WORKSPACE_DIR, `${path.basename(repository)}-${key}`);
@@ -558,7 +600,7 @@ function vdiffWorkspaceFile(repository) {
     const content = {
         // 评审窗口只挂一个空目录，不加载项目；仓库由扩展通过 Git API 打开。
         folders: [{ path: emptyFolder }],
-        settings: { 'diffEditor.renderSideBySide': false },
+        settings: reviewWindowSettings(minimal),
     };
     fs.writeFileSync(file, `${JSON.stringify(content, null, 2)}\n`);
     fs.writeFileSync(`${file}.repo`, `${repository}\n`);

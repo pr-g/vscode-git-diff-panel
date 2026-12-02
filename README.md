@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.5.vsix
+code --install-extension git-diff-panel-0.7.6.vsix
 ```
 
 ### From source
@@ -163,6 +163,11 @@ and the review request points at that worktree's path.
 - `dedicated` (default): open a new review window with only the changed files.
 - `reuse`: handle the request in the window that receives it, without opening
   a new window.
+
+Dedicated review windows are minimal by default: the `vdiff Changes` view opens
+automatically, and the activity bar, secondary side bar, status bar, tabs,
+breadcrumbs, minimap, and layout controls are hidden. Set
+`vdiff.review.minimalUI` to `false` to keep the normal VS Code chrome.
 
 The CLI flags override the setting per invocation:
 

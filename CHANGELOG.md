@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.6
+
+- Open the `vdiff Changes` view automatically in dedicated review windows.
+- Hide the secondary side bar by default in review windows.
+- Add `vdiff.review.minimalUI` (default `true`) to hide the activity bar,
+  status bar, tabs, breadcrumbs, minimap, layout controls, and welcome tips in
+  dedicated review windows.
+
 ## 0.7.5
 
 - Install `~/.local/bin/vdiff` as a copy instead of a versioned symlink, so

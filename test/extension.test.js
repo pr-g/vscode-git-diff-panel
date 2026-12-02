@@ -239,6 +239,12 @@ test('review window opens multi diff editor with file tree resources', async () 
         )
     );
     assert.equal(fs.existsSync(requestFile), false);
+    assert.ok(calls.some((call) => call.command === 'vdiff.changes.focus'));
+    assert.ok(
+        calls.some(
+            (call) => call.command === 'workbench.action.focusActiveEditorGroup'
+        )
+    );
     assert.deepEqual(errors, []);
 
     calls.length = 0;
@@ -282,11 +288,63 @@ test('plain window claims request and opens review workspace', async () => {
     const workspaceFile = opened.args[0].fsPath;
     const content = JSON.parse(fs.readFileSync(workspaceFile, 'utf8'));
     assert.equal(content.settings['diffEditor.renderSideBySide'], false);
+    assert.equal(
+        content.settings['workbench.secondarySideBar.defaultVisibility'],
+        'hidden'
+    );
+    assert.equal(content.settings['workbench.activityBar.location'], 'hidden');
+    assert.equal(content.settings['workbench.statusBar.visible'], false);
+    assert.equal(content.settings['workbench.editor.showTabs'], 'none');
     assert.equal(fs.readFileSync(`${workspaceFile}.repo`, 'utf8').trim(), '/repo');
     assert.match(content.folders[0].path, /empty$/);
     assert.ok(fs.existsSync(content.folders[0].path));
     assert.equal(fs.existsSync(requestFile), false);
     assert.ok(fs.existsSync(requestFile.replace(/\.req$/, '.delegated')));
+    assert.deepEqual(errors, []);
+});
+
+test('review window honors vdiff.review.minimalUI=false', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vdiff-test-'));
+    const extension = setup(home, undefined, [folder('/work')], {
+        reviewMinimalUI: false,
+    });
+    const requestFile = path.join(
+        home,
+        '.cache',
+        'configfiles',
+        'vdiff',
+        'requests',
+        'req-minimal.req'
+    );
+    fs.writeFileSync(
+        requestFile,
+        manifest({
+            repo: '/repo',
+            files: [
+                {
+                    leftRef: 'base',
+                    rightRef: 'feat',
+                    leftPath: 'a.txt',
+                    rightPath: 'a.txt',
+                    title: 'a',
+                },
+            ],
+        })
+    );
+
+    activate(extension);
+    await delay(50);
+
+    const opened = calls.find((call) => call.command === 'vscode.openFolder');
+    assert.ok(opened, JSON.stringify(calls));
+    const content = JSON.parse(fs.readFileSync(opened.args[0].fsPath, 'utf8'));
+    assert.equal(content.settings['diffEditor.renderSideBySide'], false);
+    assert.equal(
+        content.settings['workbench.secondarySideBar.defaultVisibility'],
+        'hidden'
+    );
+    assert.equal(content.settings['workbench.activityBar.location'], undefined);
+    assert.equal(content.settings['workbench.statusBar.visible'], undefined);
     assert.deepEqual(errors, []);
 });
 
