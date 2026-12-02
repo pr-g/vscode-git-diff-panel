@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.1.vsix
+code --install-extension git-diff-panel-0.7.2.vsix
 ```
 
 ### From source
@@ -247,8 +247,11 @@ request files and talks to the built-in Git extension.
   request handling there.
 - **An old `local.vdiff-panel` is still installed.** Uninstall it and reload.
   Two extensions listening to the same queue will race for requests.
-- **Remote-SSH.** Install `./install.sh` on the remote host and run `vdiff` from
-  the Remote-SSH integrated terminal.
+- **Remote-SSH.** Install the extension from the Marketplace in the Remote-SSH
+  window (or run `code --install-extension pr-g.git-diff-panel` in the remote
+  terminal), then run `vdiff` from the Remote-SSH integrated terminal. The CLI
+  is installed on the remote on activation; `./install.sh` is only for source
+  builds.
 - **No fzf.** `-b`, `-t`, `-r`, `-s`, and `-w` need `fzf`; plain revision
   arguments do not.
 - **`vdiff: command not found`.** Check `~/.local/bin` is on `PATH`, or run

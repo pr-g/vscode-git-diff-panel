@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Point the bundled CLI help and the Remote-SSH troubleshooting docs at the
+  Marketplace install flow (`code --install-extension pr-g.git-diff-panel`).
+
 ## 0.7.1
 
 - Register `vdiff.openMode` and `vdiff.installCli` under

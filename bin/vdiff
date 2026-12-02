@@ -43,7 +43,8 @@ usage() {
     （左侧变更文件树，diff 为单列 inline，来自 Git 扩展虚拟文档）；-f 改成
     每个文件一个原生 diff 面板。
     插件没装或没响应时，回退到 code --reuse-window --diff 逐文件打开。
-  - 插件已独立为 vscode-git-diff-panel 仓库：进入后执行 ./install.sh，再重载窗口。
+  - 插件可从 Marketplace 安装：code --install-extension pr-g.git-diff-panel，
+    再重载窗口；本地开发才需要进入 vscode-git-diff-panel 仓库执行 ./install.sh。
   - -p 把 git diff 写到 ~/.cache/configfiles/vdiff/ 下的 .diff 文件再打开。
   - 环境变量 VDIFF_CODE 可以指定 code CLI 路径。
 

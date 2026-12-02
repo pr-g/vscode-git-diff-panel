@@ -59,7 +59,7 @@ home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.1.vsix
+code --install-extension git-diff-panel-0.7.2.vsix
 ```
 
 ### 从源码安装
@@ -212,8 +212,9 @@ VDIFF2 <panel> <repo> <title> <emptyTree> <count> <openMode>
   `~/.cache/configfiles/vdiff/extension.log`，里面有激活和请求处理日志。
 - **还装着旧的 `local.vdiff-panel`**：卸载旧扩展并重载。两个扩展监听同一队列
   会抢请求。
-- **Remote-SSH**：在远端执行 `./install.sh`，并从 Remote-SSH 集成终端运行
-  `vdiff`。
+- **Remote-SSH**：在 Remote-SSH 窗口从 Marketplace 安装扩展（或在远端终端执行
+  `code --install-extension pr-g.git-diff-panel`），再从 Remote-SSH 集成终端运行
+  `vdiff`；CLI 会在远端自动安装，`./install.sh` 只用于源码开发。
 - **没有 fzf**：`-b`、`-t`、`-r`、`-s`、`-w` 需要；直接写 revision 不需要。
 - **`vdiff: command not found`**：确认 `~/.local/bin` 在 `PATH`，或执行
   `vdiff: 安装/更新命令行工具`。
