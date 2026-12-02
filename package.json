@@ -112,7 +112,7 @@
     "virtualWorkspaces": false
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "package": "vsce package",
     "publish": "vsce publish"
   },
