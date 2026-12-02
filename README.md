@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.8.vsix
+code --install-extension git-diff-panel-0.7.9.vsix
 ```
 
 ### From source
@@ -164,13 +164,11 @@ and the review request points at that worktree's path.
 - `reuse`: handle the request in the window that receives it, without opening
   a new window.
 
-Dedicated review windows are minimal by default: the `vdiff Changes` view opens
-automatically, and the activity bar, secondary side bar, status bar, tabs,
-breadcrumbs, minimap, and layout controls are hidden. Set
-`vdiff.review.minimalUI` to `false` to keep the normal VS Code chrome.
-The review window uses a dedicated **vdiff** view container, so the sidebar
-shows only the change tree instead of the full Explorer (no Outline, Open
-Editors, or other sections).
+Dedicated review windows are minimal by default: the activity bar, primary and
+secondary side bars, status bar, tabs, breadcrumbs, minimap, and layout controls
+are hidden, and the multi-diff editor's built-in file list is switched to
+**View as Tree** on the right. Set `vdiff.review.minimalUI` to `false` to keep
+the normal VS Code chrome.
 
 The first review window for a repository asks you to trust the generated
 review workspace. VS Code remembers that trust for later windows of the same

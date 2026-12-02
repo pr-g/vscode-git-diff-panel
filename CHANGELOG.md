@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.9
+
+- Dedicated review windows now close the primary sidebar and use the
+  multi-diff editor's built-in file list, switched to tree view on the right.
+- Remove the review-only vdiff view container.
+
 ## 0.7.8
 
 - Reuse a stable review workspace per repository, so Workspace Trust only

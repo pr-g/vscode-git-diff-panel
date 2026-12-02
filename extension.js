@@ -524,7 +524,7 @@ function showRequest(request) {
     openRequest(request)
         .then(() => {
             if (reviewRepository) {
-                void revealChangesView();
+                void configureReviewWindow(request);
             }
         })
         .catch((error) => {
@@ -546,22 +546,24 @@ function showRequest(request) {
         });
 }
 
-async function revealChangesView() {
+async function reviewCommand(command) {
     try {
-        if (reviewRepository) {
-            await vscode.commands.executeCommand('workbench.view.extension.vdiff');
-            await vscode.commands.executeCommand('vdiff.reviewChanges.focus');
-        } else {
-            await vscode.commands.executeCommand('workbench.view.explorer');
-            await vscode.commands.executeCommand('vdiff.changes.focus');
-        }
-        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
-        if (vscode.workspace.getConfiguration('vdiff').get('reviewMinimalUI', true)) {
-            await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
-        }
+        await vscode.commands.executeCommand(command);
     } catch (error) {
-        fileLog(`显示 Changes 视图失败：${error}`);
+        fileLog(`评审窗口命令失败 ${command}：${error}`);
     }
+}
+
+async function configureReviewWindow(request) {
+    if (request.panel === 'changes') {
+        await reviewCommand('multiDiffEditor.viewFileListAsTree');
+        await reviewCommand('multiDiffEditor.positionFileListRight');
+    }
+    await reviewCommand('workbench.action.closeSidebar');
+    if (vscode.workspace.getConfiguration('vdiff').get('reviewMinimalUI', true)) {
+        await reviewCommand('workbench.action.closeAuxiliaryBar');
+    }
+    await reviewCommand('workbench.action.focusActiveEditorGroup');
 }
 
 function readQueue() {
@@ -748,12 +750,6 @@ function activate(context) {
     treeProvider = new ChangesTreeProvider();
     context.subscriptions.push(
         vscode.window.createTreeView('vdiff.changes', {
-            treeDataProvider: treeProvider,
-            showCollapseAll: true,
-        })
-    );
-    context.subscriptions.push(
-        vscode.window.createTreeView('vdiff.reviewChanges', {
             treeDataProvider: treeProvider,
             showCollapseAll: true,
         })
