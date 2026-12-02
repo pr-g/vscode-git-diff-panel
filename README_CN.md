@@ -53,10 +53,13 @@ code --install-extension pr-g.git-diff-panel
 
 Remote-SSH 场景请在远端终端执行，或连接远端后从扩展视图安装。
 
+CLI 的安装位置跟随扩展宿主：本地窗口装到本机 home，Remote-SSH 窗口装到远端
+home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
+
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.0.vsix
+code --install-extension git-diff-panel-0.7.1.vsix
 ```
 
 ### 从源码安装

@@ -206,6 +206,40 @@ function installCli(context, force) {
     return { installed, kept, completions, target: CLI_PATH };
 }
 
+function cliDirInPath() {
+    return (process.env.PATH || '')
+        .split(path.delimiter)
+        .some((entry) => entry && path.resolve(entry) === path.resolve(CLI_DIR));
+}
+
+function cliPathHint() {
+    return process.platform === 'win32'
+        ? path.join('%USERPROFILE%', '.local', 'bin')
+        : 'export PATH="$HOME/.local/bin:$PATH"';
+}
+
+function cliHostLabel() {
+    return vscode.env.remoteName ? '远程' : '本地';
+}
+
+function reportCliResult(message) {
+    const host = cliHostLabel();
+    if (cliDirInPath()) {
+        vscode.window.showInformationMessage(`${message}（${host}）`);
+        return;
+    }
+    vscode.window
+        .showWarningMessage(
+            `${message}（${host}）；但 ${CLI_DIR} 不在${host} PATH 中，新终端可能找不到 vdiff。`,
+            '复制 PATH 配置'
+        )
+        .then((choice) => {
+            if (choice === '复制 PATH 配置') {
+                return vscode.env.clipboard.writeText(cliPathHint());
+            }
+        });
+}
+
 function parseRequest(buffer) {
     const parts = buffer.toString('utf8').split('\0');
     const version = parts[0];
@@ -624,7 +658,10 @@ function activate(context) {
             `folders=${(vscode.workspace.workspaceFolders || []).map((folder) => folder.uri.fsPath).join(',')}`
     );
     try {
-        installCli(context);
+        const result = installCli(context);
+        if (result && result.installed) {
+            reportCliResult(`vdiff CLI 已安装：${result.target}`);
+        }
     } catch (error) {
         fileLog(`CLI 自动安装失败：${error}`);
     }
@@ -640,7 +677,7 @@ function activate(context) {
             const result = installCli(context, true);
             const target = result && result.target ? result.target : CLI_PATH;
             const kept = result && result.kept ? '（保留已有命令）' : '';
-            vscode.window.showInformationMessage(
+            reportCliResult(
                 `vdiff CLI ${target}${kept}；补全文件 ${result ? result.completions : 0} 个`
             );
         })

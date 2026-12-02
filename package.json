@@ -3,7 +3,7 @@
   "displayName": "Git Diff Panel (vdiff)",
   "description": "Open terminal-driven Git diffs in VS Code's native multi-file Changes editor, with a compact change tree and single-column inline diffs.",
   "publisher": "pr-g",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -43,38 +43,38 @@
         "command": "vdiff.installCli",
         "title": "vdiff: 安装/更新命令行工具"
       }
-    ]
-  },
-  "configuration": {
-    "title": "Git Diff Panel",
-    "properties": {
-      "vdiff.openMode": {
-        "type": "string",
-        "enum": [
-          "dedicated",
-          "reuse"
-        ],
-        "enumDescriptions": [
-          "Open a dedicated review window (default).",
-          "Open in the window that receives the request."
-        ],
-        "default": "dedicated",
-        "scope": "window",
-        "description": "Where incoming diffs open: a dedicated review window or an already-open window."
-      },
-      "vdiff.installCli": {
-        "type": "string",
-        "enum": [
-          "auto",
-          "off"
-        ],
-        "enumDescriptions": [
-          "Install the bundled vdiff CLI and shell completions on activation.",
-          "Do not install the CLI automatically."
-        ],
-        "default": "auto",
-        "scope": "window",
-        "description": "Install the bundled vdiff command into ~/.local/bin and write bash/zsh/fish completions on activation."
+    ],
+    "configuration": {
+      "title": "Git Diff Panel",
+      "properties": {
+        "vdiff.openMode": {
+          "type": "string",
+          "enum": [
+            "dedicated",
+            "reuse"
+          ],
+          "enumDescriptions": [
+            "Open a dedicated review window (default).",
+            "Open in the window that receives the request."
+          ],
+          "default": "dedicated",
+          "scope": "window",
+          "description": "Where incoming diffs open: a dedicated review window or an already-open window."
+        },
+        "vdiff.installCli": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Install the bundled vdiff CLI and shell completions on activation.",
+            "Do not install the CLI automatically."
+          ],
+          "default": "auto",
+          "scope": "window",
+          "description": "Install the bundled vdiff command into ~/.local/bin and write bash/zsh/fish completions on activation."
+        }
       }
     }
   },

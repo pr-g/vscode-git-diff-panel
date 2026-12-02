@@ -68,10 +68,15 @@ code --install-extension pr-g.git-diff-panel
 For Remote-SSH, run the command in a Remote-SSH terminal, or install it from
 the Extensions view while connected to the remote.
 
+The CLI install target follows the extension host: a local window installs it
+into the local home, while a Remote-SSH window installs it into the remote
+home. Install the extension in both contexts if `vdiff` is needed in both
+terminals.
+
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.0.vsix
+code --install-extension git-diff-panel-0.7.1.vsix
 ```
 
 ### From source

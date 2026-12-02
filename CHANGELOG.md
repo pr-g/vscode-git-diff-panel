@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1
+
+- Register `vdiff.openMode` and `vdiff.installCli` under
+  `contributes.configuration` so they appear in the Settings UI.
+- Notify after the bundled CLI is installed (labelling the local or remote
+  host), and offer a copyable PATH hint when `~/.local/bin` is not on `PATH`.
+
 ## 0.7.0
 
 - Rename the extension to **Git Diff Panel (vdiff)**.
