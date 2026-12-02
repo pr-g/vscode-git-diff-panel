@@ -3,7 +3,7 @@
   "displayName": "Git Diff Panel (vdiff)",
   "description": "Open terminal-driven Git diffs in VS Code's native multi-file Changes editor, with a compact change tree and single-column inline diffs.",
   "publisher": "pr-g",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -13,20 +13,40 @@
   "main": "./extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onView:vdiff.changes"
+    "onView:vdiff.changes",
+    "onView:vdiff.reviewChanges"
   ],
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "vdiff",
+          "title": "vdiff",
+          "icon": "media/vdiff-icon.svg"
+        }
+      ]
+    },
     "views": {
       "explorer": [
         {
           "id": "vdiff.changes",
           "name": "vdiff Changes"
         }
+      ],
+      "vdiff": [
+        {
+          "id": "vdiff.reviewChanges",
+          "name": "Changes"
+        }
       ]
     },
     "viewsWelcome": [
       {
         "view": "vdiff.changes",
+        "contents": "运行 vdiff 后在这里显示变更文件。"
+      },
+      {
+        "view": "vdiff.reviewChanges",
         "contents": "运行 vdiff 后在这里显示变更文件。"
       }
     ],

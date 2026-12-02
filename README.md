@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.6.vsix
+code --install-extension git-diff-panel-0.7.7.vsix
 ```
 
 ### From source
@@ -168,6 +168,9 @@ Dedicated review windows are minimal by default: the `vdiff Changes` view opens
 automatically, and the activity bar, secondary side bar, status bar, tabs,
 breadcrumbs, minimap, and layout controls are hidden. Set
 `vdiff.review.minimalUI` to `false` to keep the normal VS Code chrome.
+The review window uses a dedicated **vdiff** view container, so the sidebar
+shows only the change tree instead of the full Explorer (no Outline, Open
+Editors, or other sections).
 
 The CLI flags override the setting per invocation:
 

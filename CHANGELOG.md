@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.7
+
+- Show dedicated review windows in a dedicated vdiff view container, so only
+  the change tree is visible (no Outline, Open Editors, or other Explorer
+  sections).
+- Explicitly close the secondary side bar in minimal review windows.
+
 ## 0.7.6
 
 - Open the `vdiff Changes` view automatically in dedicated review windows.

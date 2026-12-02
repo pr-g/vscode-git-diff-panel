@@ -535,9 +535,17 @@ function showRequest(request) {
 
 async function revealChangesView() {
     try {
-        await vscode.commands.executeCommand('workbench.view.explorer');
-        await vscode.commands.executeCommand('vdiff.changes.focus');
+        if (reviewRepository) {
+            await vscode.commands.executeCommand('workbench.view.extension.vdiff');
+            await vscode.commands.executeCommand('vdiff.reviewChanges.focus');
+        } else {
+            await vscode.commands.executeCommand('workbench.view.explorer');
+            await vscode.commands.executeCommand('vdiff.changes.focus');
+        }
         await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+        if (vscode.workspace.getConfiguration('vdiff').get('reviewMinimalUI', true)) {
+            await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+        }
     } catch (error) {
         fileLog(`显示 Changes 视图失败：${error}`);
     }
@@ -729,6 +737,12 @@ function activate(context) {
     treeProvider = new ChangesTreeProvider();
     context.subscriptions.push(
         vscode.window.createTreeView('vdiff.changes', {
+            treeDataProvider: treeProvider,
+            showCollapseAll: true,
+        })
+    );
+    context.subscriptions.push(
+        vscode.window.createTreeView('vdiff.reviewChanges', {
             treeDataProvider: treeProvider,
             showCollapseAll: true,
         })

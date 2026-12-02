@@ -239,11 +239,17 @@ test('review window opens multi diff editor with file tree resources', async () 
         )
     );
     assert.equal(fs.existsSync(requestFile), false);
-    assert.ok(calls.some((call) => call.command === 'vdiff.changes.focus'));
+    assert.ok(
+        calls.some((call) => call.command === 'workbench.view.extension.vdiff')
+    );
+    assert.ok(calls.some((call) => call.command === 'vdiff.reviewChanges.focus'));
     assert.ok(
         calls.some(
             (call) => call.command === 'workbench.action.focusActiveEditorGroup'
         )
+    );
+    assert.ok(
+        calls.some((call) => call.command === 'workbench.action.closeAuxiliaryBar')
     );
     assert.deepEqual(errors, []);
 
