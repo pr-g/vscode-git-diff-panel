@@ -51,6 +51,7 @@ const vscode = {
     },
     env: { remoteName: 'ssh-remote' },
     workspace: {
+        isTrusted: true,
         workspaceFile: undefined,
         workspaceFolders: undefined,
         getConfiguration: () => ({
@@ -62,6 +63,7 @@ const vscode = {
         createOutputChannel: () => ({ appendLine() {} }),
         showErrorMessage: (message) => errors.push(message),
         showInformationMessage: (message) => messages.push(message),
+        showWarningMessage: (message) => messages.push(message),
         createTreeView: (id, options) => {
             capturedProvider = options.treeDataProvider;
             return { dispose() {} };

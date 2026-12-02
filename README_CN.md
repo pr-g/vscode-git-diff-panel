@@ -59,7 +59,7 @@ home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.7.vsix
+code --install-extension git-diff-panel-0.7.8.vsix
 ```
 
 ### 从源码安装
@@ -146,6 +146,9 @@ secondary sidebar、状态栏、编辑器标签、breadcrumbs、minimap 和布�
 `vdiff.review.minimalUI` 设为 `false` 可恢复常规 VS Code 布局。
 评审窗口使用专用的 **vdiff** 视图容器，侧栏只显示变更树，不带 Explorer 的
 Outline、Open Editors 等其他区块。
+
+同一仓库第一次打开评审窗口时，VS Code 会询问是否信任生成的 workspace；信任一次后
+后续窗口不再提示。内置 Git 扩展需要信任后才能使用。
 
 每次调用可以用参数覆盖设置：
 

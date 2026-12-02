@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.8
+
+- Reuse a stable review workspace per repository, so Workspace Trust only
+  needs to be granted once per repository.
+- Explain the untrusted review-window error and offer a "Manage Trust" action.
+
 ## 0.7.7
 
 - Show dedicated review windows in a dedicated vdiff view container, so only

@@ -529,6 +529,19 @@ function showRequest(request) {
         })
         .catch((error) => {
             log(`打开失败：${error && error.stack ? error.stack : error}`);
+            if (!vscode.workspace.isTrusted) {
+                vscode.window
+                    .showWarningMessage(
+                        'vdiff: 评审窗口未受信任，内置 Git 扩展不可用。请信任该 workspace 后重试。',
+                        '管理信任'
+                    )
+                    .then((choice) => {
+                        if (choice === '管理信任') {
+                            return vscode.commands.executeCommand('workbench.trust.manage');
+                        }
+                    });
+                return;
+            }
             vscode.window.showErrorMessage(`vdiff: ${error.message ? error.message : error}`);
         });
 }
@@ -565,8 +578,6 @@ function isInside(target, root) {
 }
 
 const WORKSPACE_DIR = path.join(os.homedir(), '.cache', 'configfiles', 'vdiff', 'workspaces');
-// 评审窗口布局变更时改这个版本号，避免复用旧布局的窗口。
-const WORKSPACE_REVISION = '5';
 
 function reviewWindowSettings(minimal) {
     const settings = {
@@ -598,13 +609,13 @@ function vdiffWorkspaceFile(repository) {
         .get('reviewMinimalUI', true);
     const key = crypto
         .createHash('sha1')
-        .update(`${repository}|${WORKSPACE_REVISION}|${minimal ? 'minimal' : 'full'}`)
+        .update(repository)
         .digest('hex')
         .slice(0, 12);
-    const root = path.join(WORKSPACE_DIR, `${path.basename(repository)}-${key}`);
+    const root = path.join(WORKSPACE_DIR, `review-${key}`);
     const emptyFolder = path.join(root, 'empty');
     fs.mkdirSync(emptyFolder, { recursive: true, mode: 0o700 });
-    const file = path.join(WORKSPACE_DIR, `${path.basename(repository)}-${key}.code-workspace`);
+    const file = path.join(WORKSPACE_DIR, `review-${key}.code-workspace`);
     const content = {
         // 评审窗口只挂一个空目录，不加载项目；仓库由扩展通过 Git API 打开。
         folders: [{ path: emptyFolder }],

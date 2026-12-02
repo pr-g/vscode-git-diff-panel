@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.7.vsix
+code --install-extension git-diff-panel-0.7.8.vsix
 ```
 
 ### From source
@@ -171,6 +171,10 @@ breadcrumbs, minimap, and layout controls are hidden. Set
 The review window uses a dedicated **vdiff** view container, so the sidebar
 shows only the change tree instead of the full Explorer (no Outline, Open
 Editors, or other sections).
+
+The first review window for a repository asks you to trust the generated
+review workspace. VS Code remembers that trust for later windows of the same
+repository. Trust is required for the built-in Git extension.
 
 The CLI flags override the setting per invocation:
 
