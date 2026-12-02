@@ -119,6 +119,7 @@ function writeCompletion(source, shell) {
             const head = fs.readFileSync(target, 'utf8').slice(0, 300);
             const ours =
                 head.includes('_vdiff_complete') ||
+                head.includes('# vdiff completion') ||
                 head.includes('#compdef vdiff') ||
                 head.includes('complete -c vdiff');
             if (!ours) {

@@ -92,6 +92,9 @@ VSIX 里已包含 `bin/vdiff`。插件激活时会自动安装：
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
 ```
 
+也可以直接用 CLI 安装补全：`vdiff --install-completion zsh`（或 `bash`、`fish`）。
+生成的脚本是自包含的，不依赖 Carapace 等补全框架。
+
 插件和 CLI 必须在同一台机器：Remote-SSH 场景在远端终端运行 `vdiff`，本地
 工作区则在本机运行。
 

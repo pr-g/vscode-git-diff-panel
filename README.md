@@ -111,6 +111,10 @@ untrusted or `vdiff.installCli` is `off`), run the command
 install -m 0755 bin/vdiff ~/.local/bin/vdiff
 ```
 
+To install shell completion directly from the CLI, run
+`vdiff --install-completion zsh` (or `bash` / `fish`). The generated scripts
+are self-contained and do not require Carapace or another completion framework.
+
 The extension and the CLI must run on the same machine. For Remote-SSH, run
 `vdiff` in the Remote-SSH integrated terminal (or another shell on the remote
 host); for a local workspace, run it on the local machine.

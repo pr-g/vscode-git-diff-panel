@@ -19,6 +19,7 @@ usage() {
   vdiff --reuse             在收到请求的已有窗口中打开
   vdiff --window            强制新开独立评审窗口
   vdiff --completion SHELL  输出 bash/zsh/fish 补全脚本
+  vdiff --install-completion [SHELL]  安装补全到用户目录
   vdiff -s [同上]           先用 fzf 挑选差异文件
   vdiff -f [同上]           改为每个文件一个 git diff 面板
   vdiff -m [同上]           「Changes」面板（默认）
@@ -32,6 +33,7 @@ usage() {
   --reuse                   使用已打开的窗口（由最先收到请求的窗口处理）
   --window, --dedicated     强制新开独立评审窗口（覆盖插件设置）
   --completion SHELL        输出补全脚本（bash、zsh、fish）
+  --install-completion [SHELL]  安装补全到用户目录（默认按 $SHELL 判断）
   -s, --select              用 fzf 多选差异文件，只为选中的文件打开 diff
   -m, --multi               打开「Changes」变更文件树（默认）
   -p, --patch               只生成 .diff 文件，不打开 diff 编辑器
@@ -45,6 +47,7 @@ usage() {
     插件没装或没响应时，回退到 code --reuse-window --diff 逐文件打开。
   - 插件可从 Marketplace 安装：code --install-extension pr-g.git-diff-panel，
     再重载窗口；本地开发才需要进入 vscode-git-diff-panel 仓库执行 ./install.sh。
+  - --install-completion 写入标准用户补全目录，独立可用，不依赖 Carapace 等框架。
   - -p 把 git diff 写到 ~/.cache/configfiles/vdiff/ 下的 .diff 文件再打开。
   - 环境变量 VDIFF_CODE 可以指定 code CLI 路径。
 
@@ -236,35 +239,97 @@ pick_worktree() {
     printf '%s' "${choice}"
 }
 
+detect_shell() {
+    case "${SHELL##*/}" in
+        bash | zsh | fish) printf '%s' "${SHELL##*/}" ;;
+    esac
+}
+
 print_completion() {
     case "$1" in
         bash)
             cat <<'VDIFF_BASH'
+# vdiff completion
+_vdiff_refs() {
+    git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null |
+        while IFS= read -r ref; do
+            case "${ref}" in
+                */HEAD) continue ;;
+            esac
+            printf '%s\n' "${ref}"
+        done
+}
+
+_vdiff_files() {
+    COMPREPLY=()
+    while IFS= read -r file; do
+        COMPREPLY+=("${file}")
+    done < <(compgen -f -- "$1")
+    compopt -o filenames 2>/dev/null || true
+}
+
+_vdiff_position() {
+    local i word count=0
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        word="${COMP_WORDS[i]}"
+        case "${word}" in
+            --completion) ((i++)) ;;
+            --) ;;
+            -b|--branch|-t|--tag|-r|--ref|-w|--worktree|-s|--select|-m|--multi|-f|--files|-p|--patch|--reuse|--window|--dedicated) ;;
+            -*) ;;
+            *) ((count++)) ;;
+        esac
+    done
+    printf '%s' "${count}"
+}
+
 _vdiff_complete() {
-    local cur prev refs
+    local cur prev i positional refs
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
+
+    case "${cur}" in
+        --completion=*)
+            COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur#--completion=}") )
+            if [ "${#COMPREPLY[@]}" -gt 0 ]; then
+                COMPREPLY=( "${COMPREPLY[@]/#/--completion=}" )
+            fi
+            return 0
+            ;;
+    esac
     case "${prev}" in
         --completion)
             COMPREPLY=( $(compgen -W "bash zsh fish" -- "${cur}") )
             return 0
             ;;
-        -s|--select|-b|--branch|-t|--tag|-r|--ref|-w|--worktree|-f|--files|-m|--multi|-p|--patch|--reuse|--window|--dedicated)
-            return 0
-            ;;
-        --)
-            COMPREPLY=( $(compgen -f -- "${cur}") )
-            return 0
-            ;;
     esac
+
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        if [ "${COMP_WORDS[i]}" = "--" ]; then
+            _vdiff_files "${cur}"
+            return 0
+        fi
+    done
+
     if [[ "${cur}" == -* ]]; then
-        COMPREPLY=( $(compgen -W "-b --branch -t --tag -r --ref -w --worktree -s --select -m --multi -f --files -p --patch --reuse --window --dedicated --completion -h --help" -- "${cur}") )
+        COMPREPLY=( $(compgen -W "-b --branch -t --tag -r --ref -w --worktree -s --select -m --multi -f --files -p --patch --reuse --window --dedicated --completion --install-completion -h --help" -- "${cur}") )
         return 0
     fi
-    refs="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
+
+    positional="$(_vdiff_position)"
+    if [ "${positional}" -ge 2 ]; then
+        _vdiff_files "${cur}"
+        return 0
+    fi
+
+    refs="$(_vdiff_refs)"
     COMPREPLY=( $(compgen -W "${refs}" -- "${cur}") )
+    if [ "${#COMPREPLY[@]}" -eq 0 ]; then
+        _vdiff_files "${cur}"
+    fi
 }
+
 complete -F _vdiff_complete vdiff
 VDIFF_BASH
             ;;
@@ -273,9 +338,14 @@ VDIFF_BASH
 #compdef vdiff
 
 _vdiff_refs() {
-    local -a refs
-    refs=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"})
-    _describe -t refs 'revision' refs
+    local -a branches remotes tags
+    branches=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)"})
+    remotes=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/remotes 2>/dev/null)"})
+    remotes=(${remotes:#*/HEAD})
+    tags=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/tags 2>/dev/null)"})
+    (( ${#branches} )) && _describe -t branches 'local branch' branches
+    (( ${#remotes} )) && _describe -t remotes 'remote branch' remotes
+    (( ${#tags} )) && _describe -t tags 'tag' tags
 }
 
 _arguments -s -S \
@@ -291,6 +361,7 @@ _arguments -s -S \
     '--window[open a dedicated review window]' \
     '--dedicated[open a dedicated review window]' \
     '--completion[print shell completion]:shell:(bash zsh fish)' \
+    '--install-completion[install shell completion]:shell:(bash zsh fish)' \
     '(-h --help)'{-h,--help}'[show help]' \
     '1:base:_vdiff_refs' \
     '2:target:_vdiff_refs' \
@@ -299,6 +370,40 @@ VDIFF_ZSH
             ;;
         fish)
             cat <<'VDIFF_FISH'
+# vdiff completion
+function __vdiff_refs
+    for ref in (git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)
+        printf '%s\t%s\n' "$ref" 'local branch'
+    end
+    for ref in (git for-each-ref --format='%(refname:short)' refs/remotes 2>/dev/null)
+        string match -q '*/HEAD' -- "$ref"; and continue
+        printf '%s\t%s\n' "$ref" 'remote branch'
+    end
+    for ref in (git for-each-ref --format='%(refname:short)' refs/tags 2>/dev/null)
+        printf '%s\t%s\n' "$ref" 'tag'
+    end
+end
+
+function __vdiff_position
+    set -l tokens (commandline -opc)
+    set -l count 0
+    set -l skip 0
+    for token in $tokens[2..-1]
+        switch $token
+            case '--completion'
+                set skip 1
+            case '-*'
+            case '*'
+                if test $skip -eq 1
+                    set skip 0
+                else
+                    set count (math $count + 1)
+                end
+        end
+    end
+    echo $count
+end
+
 complete -c vdiff -s b -l branch -d 'Pick a branch with fzf'
 complete -c vdiff -s t -l tag -d 'Pick a tag with fzf'
 complete -c vdiff -s r -l ref -d 'Pick a branch, tag, or commit with fzf'
@@ -311,14 +416,39 @@ complete -c vdiff -l reuse -d 'Open in the receiving window'
 complete -c vdiff -l window -d 'Open a dedicated review window'
 complete -c vdiff -l dedicated -d 'Open a dedicated review window'
 complete -c vdiff -l completion -x -a 'bash zsh fish' -d 'Print shell completion'
+complete -c vdiff -l install-completion -x -a 'bash zsh fish' -d 'Install shell completion'
 complete -c vdiff -s h -l help -d 'Show help'
-complete -c vdiff -f -a "(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes refs/tags 2>/dev/null)"
+complete -c vdiff -n 'test (__vdiff_position) -lt 2' -f -a '(__vdiff_refs)'
+complete -c vdiff -n 'test (__vdiff_position) -ge 2' -F
+complete -c vdiff -n 'string match -q -- "--" (commandline -opc)' -F
 VDIFF_FISH
             ;;
         *)
             printf 'vdiff: 未知 shell：%s（可用 bash、zsh、fish）\n' "$1" >&2
             return 2
             ;;
+    esac
+}
+
+install_completion() {
+    local shell="$1" target
+    case "${shell}" in
+        bash) target="${XDG_DATA_HOME:-${HOME}/.local/share}/bash-completion/completions/vdiff" ;;
+        zsh) target="${XDG_DATA_HOME:-${HOME}/.local/share}/zsh/site-functions/_vdiff" ;;
+        fish) target="${XDG_CONFIG_HOME:-${HOME}/.config}/fish/completions/vdiff.fish" ;;
+        *)
+            printf 'vdiff: 未知 shell：%s（可用 bash、zsh、fish）\n' "${shell}" >&2
+            return 2
+            ;;
+    esac
+    mkdir -p "$(dirname "${target}")" || return 1
+    print_completion "${shell}" >"${target}.tmp" || return 1
+    mv "${target}.tmp" "${target}" || return 1
+    printf 'vdiff: 补全已安装：%s\n' "${target}"
+    case "${shell}" in
+        bash) printf '  确保 bash-completion 已加载；也可 source %s。\n' "${target}" ;;
+        zsh) printf '  确保 %s 在 fpath 中（compinit 之前）。\n' "$(dirname "${target}")" ;;
+        fish) printf '  fish 会自动加载该目录。\n' ;;
     esac
 }
 
@@ -594,6 +724,23 @@ while [ "$#" -gt 0 ]; do
             ;;
         --completion=*)
             completion_shell="${1#*=}"
+            ;;
+        --install-completion)
+            completion_shell="$(detect_shell)"
+            if [ "$#" -ge 2 ]; then
+                case "$2" in
+                    bash | zsh | fish)
+                        completion_shell="$2"
+                        shift
+                        ;;
+                esac
+            fi
+            install_completion "${completion_shell}"
+            exit $?
+            ;;
+        --install-completion=*)
+            install_completion "${1#*=}"
+            exit $?
             ;;
         -f | --files)
             mode="files"

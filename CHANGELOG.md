@@ -4,6 +4,9 @@
 
 - Use English labels for the CLI install command, notifications, and PATH
   warning.
+- Make CLI completion self-contained: grouped refs, file completion after
+  revisions, and `vdiff --install-completion` for bash/zsh/fish.
+- Move the CLI test suite into this repository and run it in CI.
 
 ## 0.7.3
 

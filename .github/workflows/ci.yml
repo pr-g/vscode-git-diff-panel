@@ -40,6 +40,9 @@ jobs:
       - name: Check CLI syntax
         run: bash -n bin/vdiff
 
+      - name: Run CLI tests
+        run: python3 test/test_vdiff.py -v
+
       - name: Run tests
         run: npm test
 
