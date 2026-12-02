@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3
+
+- Validate revisions before diffing, so unknown refs (including
+  `stage`/`staged`/`index`) get a clear hint instead of raw Git errors.
+
 ## 0.7.2
 
 - Point the bundled CLI help and the Remote-SSH troubleshooting docs at the

@@ -109,6 +109,42 @@ normalize_ref() {
     printf '%s' "${ref}"
 }
 
+validate_revision() {
+    local rev="$1" base
+    if git rev-parse --verify --quiet "${rev}^{commit}" >/dev/null; then
+        return 0
+    fi
+    printf 'vdiff: 无效的 revision：%s\n' "${rev}" >&2
+    case "${rev}" in
+        stage | staged | index)
+            base="${rev_one}"
+            [ "${base}" = "${rev}" ] && base=""
+            if [ -n "${base}" ]; then
+                printf '  对比工作区：vdiff %s\n' "${base}" >&2
+            else
+                printf '  对比工作区：vdiff\n' >&2
+            fi
+            printf '  只看暂存区：git diff --cached %s\n' "${base:-HEAD}" >&2
+            ;;
+        *)
+            printf '  可用 vdiff -r 交互选择分支、tag 或提交\n' >&2
+            ;;
+    esac
+    return 1
+}
+
+validate_spec() {
+    local left right
+    case "${spec}" in
+        "") return 0 ;;
+        *...*) left="${spec%%...*}" right="${spec#*...}" ;;
+        *..*) left="${spec%%..*}" right="${spec#*..}" ;;
+        *) left="${spec}" right="" ;;
+    esac
+    validate_revision "${left}" || return 1
+    [ -z "${right}" ] || validate_revision "${right}"
+}
+
 fzf_pick() {
     local prompt="$1" list="$2" nth="$3" choice
     if ! command -v fzf >/dev/null 2>&1; then
@@ -662,6 +698,7 @@ else
     repo_root="${current_root}"
 fi
 cd "${repo_root}"
+validate_spec || exit 2
 
 cache_root="${XDG_CACHE_HOME:-${HOME}/.cache}/configfiles/vdiff"
 repo_key="$(printf '%s' "${repo_root}" | cksum | awk '{print $1}')"

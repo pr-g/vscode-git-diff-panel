@@ -76,7 +76,7 @@ terminals.
 ### From a VSIX
 
 ```bash
-code --install-extension git-diff-panel-0.7.2.vsix
+code --install-extension git-diff-panel-0.7.3.vsix
 ```
 
 ### From source
@@ -256,6 +256,9 @@ request files and talks to the built-in Git extension.
   arguments do not.
 - **`vdiff: command not found`.** Check `~/.local/bin` is on `PATH`, or run
   `vdiff: 安装/更新命令行工具`.
+- **`vdiff <base> stage` fails.** `stage` is not a Git revision. Use
+  `vdiff <base>` for the working tree, or `git diff --cached <base>` for the
+  index.
 - **Local workspace sees nothing.** The CLI writes to the home directory of the
   machine it runs on, and the extension reads the home directory of the
   extension host. Run both on the same side (local or remote).

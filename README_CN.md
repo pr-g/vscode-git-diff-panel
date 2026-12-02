@@ -59,7 +59,7 @@ home。两边终端都要用 `vdiff` 时，需要在两边分别安装扩展。
 ### 从 VSIX 安装
 
 ```bash
-code --install-extension git-diff-panel-0.7.2.vsix
+code --install-extension git-diff-panel-0.7.3.vsix
 ```
 
 ### 从源码安装
@@ -218,6 +218,8 @@ VDIFF2 <panel> <repo> <title> <emptyTree> <count> <openMode>
 - **没有 fzf**：`-b`、`-t`、`-r`、`-s`、`-w` 需要；直接写 revision 不需要。
 - **`vdiff: command not found`**：确认 `~/.local/bin` 在 `PATH`，或执行
   `vdiff: 安装/更新命令行工具`。
+- **`vdiff <base> stage` 报错**：`stage` 不是 Git revision。对比工作区用
+  `vdiff <base>`，只看暂存区用 `git diff --cached <base>`。
 - **本地工作区没反应**：CLI 写入的是它所在机器的 home，插件读取的是扩展宿主
   的 home；两边要在同一侧（本机或远端）。
 
